@@ -45,6 +45,52 @@
         app:layout_behavior="@string/appbar_scrolling_view_behavior"
         tools:listitem="@layout/songs_list_view" />
 
+    <LinearLayout
+        android:id="@+id/search_empty_main_layout"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingHorizontal="32dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:layout_width="112dp"
+            android:layout_height="112dp"
+            android:contentDescription="@null"
+            android:src="@drawable/box"
+            app:tint="?colorOutline" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:fontFamily="@font/google_sans_flex"
+            android:text="No songs found"
+            android:textColor="?colorOnSurface"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:fontFamily="@font/google_sans_flex"
+            android:gravity="center"
+            android:text="Add audio files to your device and refresh"
+            android:textColor="?colorOutline"
+            android:textSize="14sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/search_empty_refresh_button"
+            style="@style/Widget.Material3Expressive.Button.TonalButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Refresh" />
+    </LinearLayout>
+
     <com.google.android.material.search.SearchView
         android:id="@+id/search_view"
         android:layout_width="match_parent"
@@ -68,6 +114,46 @@
                     android:paddingHorizontal="12dp" />
 
             </com.xapps.media.xmusic.ui.scroll.SpringOverScrollLayout>
+
+            <LinearLayout
+                android:id="@+id/search_empty_results_layout"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:paddingHorizontal="32dp"
+                android:visibility="gone">
+
+                <ImageView
+                    android:layout_width="96dp"
+                    android:layout_height="96dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/box"
+                    app:tint="?colorOutline" />
+
+                <TextView
+                    android:id="@+id/search_empty_results_title"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:fontFamily="@font/google_sans_flex"
+                    android:text="No matching results"
+                    android:textColor="?colorOnSurface"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/search_empty_results_subtitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:fontFamily="@font/google_sans_flex"
+                    android:gravity="center"
+                    android:text="Try a different search or filter"
+                    android:textColor="?colorOutline"
+                    android:textSize="14sp" />
+            </LinearLayout>
 
             <com.google.android.material.appbar.AppBarLayout
                 android:layout_width="match_parent"

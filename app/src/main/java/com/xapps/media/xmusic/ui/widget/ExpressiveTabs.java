@@ -54,6 +54,8 @@ public class ExpressiveTabs extends HorizontalScrollView {
     private final List<ExpressiveTab> tabs = new ArrayList<>();
     private final LinearLayout container;
     private static Typeface cachedFont;
+    private Runnable pendingScrollRunnable;
+    private boolean pendingCenterAfterLayout = false;
 
     public ExpressiveTabs(Context context) {
         this(context, null);
@@ -106,7 +108,11 @@ public class ExpressiveTabs extends HorizontalScrollView {
     }
 
     public void setSelectedIndex(int index) {
-        if (index < 0 || index >= tabs.size() || index == selectedIndex) return;
+        if (index < 0 || index >= tabs.size()) return;
+        if (index == selectedIndex) {
+            scrollToTab(tabs.get(index), true);
+            return;
+        }
 
         if (selectedIndex != -1) {
             tabs.get(selectedIndex).animateToInactive();
@@ -116,26 +122,90 @@ public class ExpressiveTabs extends HorizontalScrollView {
         ExpressiveTab selectedTab = tabs.get(selectedIndex);
         selectedTab.animateToActive();
 
-        scrollToTab(selectedTab);
+        scrollToTab(selectedTab, true);
 
         if (listener != null) {
             listener.onTabSelected(selectedIndex, selectedTab.getText().toString());
         }
     }
 
-    private void scrollToTab(ExpressiveTab tab) {
-        post(() -> {
-            int targetScrollX = tab.getLeft() - container.getPaddingLeft();
-            int currentScrollX = getScrollX();
+    private void scrollToTab(ExpressiveTab tab, boolean smooth) {
+        if (pendingScrollRunnable != null) {
+            removeCallbacks(pendingScrollRunnable);
+        }
 
-            if (targetScrollX == currentScrollX) return;
+        if (!isLaidOut() || getWidth() == 0) {
+            pendingCenterAfterLayout = true;
+            return;
+        }
 
-            int direction = targetScrollX > currentScrollX ? 1 : -1;
-
-            if (canScrollHorizontally(direction)) {
-                smoothScrollTo(targetScrollX, 0);
+        pendingScrollRunnable = () -> {
+            pendingScrollRunnable = null;
+            if (getWidth() == 0 || tab.getWidth() == 0) {
+                pendingCenterAfterLayout = true;
+                return;
             }
-        });
+            int targetScrollX = computeCenteredScrollX(tab);
+            if (targetScrollX == getScrollX()) return;
+
+            if (smooth) {
+                smoothScrollTo(targetScrollX, 0);
+            } else {
+                scrollTo(targetScrollX, 0);
+            }
+        };
+        post(pendingScrollRunnable);
+    }
+
+    private int computeCenteredScrollX(ExpressiveTab tab) {
+        int childWidth = container.getWidth();
+        ViewGroup.LayoutParams lp = container.getLayoutParams();
+        if (lp instanceof MarginLayoutParams) {
+            MarginLayoutParams mlp = (MarginLayoutParams) lp;
+            childWidth += mlp.leftMargin + mlp.rightMargin;
+        }
+        int availableWidth = getWidth() - getPaddingLeft() - getPaddingRight();
+        int maxScrollX = Math.max(0, childWidth - availableWidth);
+
+        float tabCenterX = container.getLeft() + tab.getLeft() + (tab.getWidth() * 0.5f);
+        float viewportCenterX = getWidth() * 0.5f;
+        int targetScrollX = Math.round(tabCenterX - viewportCenterX);
+        return Math.max(0, Math.min(maxScrollX, targetScrollX));
+    }
+
+    @Override
+    protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        super.onLayout(changed, l, t, r, b);
+        if (pendingCenterAfterLayout && selectedIndex >= 0 && selectedIndex < tabs.size()) {
+            pendingCenterAfterLayout = false;
+            int targetScrollX = computeCenteredScrollX(tabs.get(selectedIndex));
+            if (targetScrollX != getScrollX()) {
+                scrollTo(targetScrollX, 0);
+            }
+        }
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        if (w != oldw && selectedIndex >= 0 && selectedIndex < tabs.size()) {
+            scrollToTab(tabs.get(selectedIndex), false);
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        if (pendingScrollRunnable != null) {
+            removeCallbacks(pendingScrollRunnable);
+            pendingScrollRunnable = null;
+        }
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (!isEnabled()) return false;
+        return super.dispatchTouchEvent(ev);
     }
 
     public void setOnTabSelectedListener(OnTabSelectedListener listener) {

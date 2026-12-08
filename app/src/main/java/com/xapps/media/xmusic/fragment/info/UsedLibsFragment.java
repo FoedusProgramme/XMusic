@@ -23,6 +23,7 @@ import androidx.transition.TransitionManager;
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.shape.ShapeAppearanceModel;
 import com.google.android.material.transition.MaterialContainerTransform;
+import com.google.android.material.transition.PredictiveContainerTransform;
 import com.mikepenz.aboutlibraries.Libs;
 import com.mikepenz.aboutlibraries.entity.Library;
 import com.xapps.media.xmusic.activity.RootActivity;
@@ -34,6 +35,8 @@ import java.util.List;
 import kotlin.Unit;
 
 public class UsedLibsFragment extends BaseFragment {
+
+    private static final float DIM_SCRIM_MAX_ALPHA = 0.62f;
 
     private FragmentUsedLibsBinding binding;
     private RootActivity activity;
@@ -238,6 +241,7 @@ public class UsedLibsFragment extends BaseFragment {
         binding.detailsFragmentContainer.setScaleY(1.0f);
         binding.detailsFragmentContainer.setTranslationX(0f);
         binding.detailsFragmentContainer.setTranslationY(0f);
+        binding.detailsFragmentContainer.setAlpha(1.0f);
         binding.detailsFragmentContainer.setClipToOutline(false);
         currentCornerRadius = 0f;
 
@@ -247,21 +251,44 @@ public class UsedLibsFragment extends BaseFragment {
 
         int containerColor = MaterialColors.getColor(binding.coordinator, com.google.android.material.R.attr.colorSurfaceContainer);
 
-        MaterialContainerTransform transform = new MaterialContainerTransform(requireContext(), true);
+        PredictiveContainerTransform transform = new PredictiveContainerTransform(requireContext(), true);
         transform.setStartView(itemView);
         transform.setEndView(binding.detailsFragmentContainer);
         transform.addTarget(binding.detailsFragmentContainer);
         transform.setDrawingViewId(R.id.coordinator);
-        transform.setDuration(400L);
-        transform.setFadeMode(MaterialContainerTransform.FADE_MODE_CROSS);
+        transform.setDuration(380L);
+        transform.setElevationShadowEnabled(false);
+        transform.setFadeMode(PredictiveContainerTransform.FADE_MODE_THROUGH);
+        transform.setFadeProgressThresholds(new MaterialContainerTransform.ProgressThresholds(0.05f, 0.60f));
         transform.setScrimColor(Color.TRANSPARENT);
         transform.setAllContainerColors(containerColor);
+
+        binding.dimScrim.animate().cancel();
+        binding.dimScrim.setAlpha(0f);
+        binding.dimScrim.setVisibility(View.VISIBLE);
+        binding.dimScrim.animate()
+                .alpha(DIM_SCRIM_MAX_ALPHA)
+                .setDuration(300L)
+                .start();
 
         TransitionManager.beginDelayedTransition(binding.coordinator, transform);
         itemView.setVisibility(View.INVISIBLE);
         binding.detailsFragmentContainer.setVisibility(View.VISIBLE);
 
         backCallback.setEnabled(true);
+    }
+
+    private RectF getVisualBounds(@NonNull View view) {
+        View parent = (View) view.getParent();
+        int[] parentLoc = new int[2];
+        parent.getLocationInWindow(parentLoc);
+        float pivotX = view.getPivotX();
+        float pivotY = view.getPivotY();
+        float left = parentLoc[0] + view.getLeft() + view.getTranslationX() + pivotX - (pivotX * view.getScaleX());
+        float top = parentLoc[1] + view.getTop() + view.getTranslationY() + pivotY - (pivotY * view.getScaleY());
+        float right = left + view.getWidth() * view.getScaleX();
+        float bottom = top + view.getHeight() * view.getScaleY();
+        return new RectF(left, top, right, bottom);
     }
 
     private void closeFragment() {
@@ -275,6 +302,9 @@ public class UsedLibsFragment extends BaseFragment {
         int rawH = container.getHeight();
 
         if (rawW <= 0 || rawH <= 0) {
+            binding.dimScrim.animate().cancel();
+            binding.dimScrim.setAlpha(0f);
+            binding.dimScrim.setVisibility(View.GONE);
             container.setVisibility(View.GONE);
             targetItemView.setVisibility(View.VISIBLE);
             removeDetailsFragment();
@@ -283,50 +313,19 @@ public class UsedLibsFragment extends BaseFragment {
             return;
         }
 
-        Bitmap snapshot = Bitmap.createBitmap(rawW, rawH, Bitmap.Config.ARGB_8888);
-        Canvas canvas = new Canvas(snapshot);
-        container.draw(canvas);
-
-        float pivotX = container.getPivotX();
-        float pivotY = container.getPivotY();
-        int left = Math.round(container.getLeft() + container.getTranslationX() + pivotX - (pivotX * container.getScaleX()));
-        int top = Math.round(container.getTop() + container.getTranslationY() + pivotY - (pivotY * container.getScaleY()));
-        int width = Math.max(1, Math.round(rawW * container.getScaleX()));
-        int height = Math.max(1, Math.round(rawH * container.getScaleY()));
-
-        ImageView snapshotView = new ImageView(requireContext());
-        snapshotView.setImageBitmap(snapshot);
-        snapshotView.setScaleType(ImageView.ScaleType.FIT_XY);
-        snapshotView.setElevation(container.getElevation());
-
-        CoordinatorLayout.LayoutParams lp = new CoordinatorLayout.LayoutParams(width, height);
-        lp.leftMargin = left;
-        lp.topMargin = top;
-        binding.coordinator.addView(snapshotView, lp);
-        snapshotView.measure(
-                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY)
-        );
-        snapshotView.layout(left, top, left + width, top + height);
-
         float startRadius = currentCornerRadius;
-        currentCornerRadius = 0f;
-        container.setScaleX(1.0f);
-        container.setScaleY(1.0f);
-        container.setTranslationX(0f);
-        container.setTranslationY(0f);
-        container.setClipToOutline(false);
-        container.setVisibility(View.GONE);
-
         int containerColor = MaterialColors.getColor(binding.coordinator, com.google.android.material.R.attr.colorSurfaceContainer);
 
-        MaterialContainerTransform transform = new MaterialContainerTransform(requireContext(), false);
-        transform.setStartView(snapshotView);
+        PredictiveContainerTransform transform = new PredictiveContainerTransform(requireContext(), false);
+        transform.setStartBoundsOverride(getVisualBounds(container));
+        transform.setStartView(container);
         transform.setEndView(targetItemView);
         transform.addTarget(targetItemView);
         transform.setDrawingViewId(R.id.coordinator);
-        transform.setDuration(350L);
-        transform.setFadeMode(MaterialContainerTransform.FADE_MODE_CROSS);
+        transform.setDuration(330L);
+        transform.setElevationShadowEnabled(false);
+        transform.setFadeMode(PredictiveContainerTransform.FADE_MODE_THROUGH);
+        transform.setFadeProgressThresholds(new MaterialContainerTransform.ProgressThresholds(0.0f, 0.45f));
         transform.setScrimColor(Color.TRANSPARENT);
         transform.setAllContainerColors(containerColor);
         transform.setStartShapeAppearanceModel(
@@ -335,10 +334,26 @@ public class UsedLibsFragment extends BaseFragment {
                         .build()
         );
 
+        binding.dimScrim.animate().cancel();
+        binding.dimScrim.animate()
+                .alpha(0f)
+                .setDuration(260L)
+                .withEndAction(() -> {
+                    if (binding != null) {
+                        binding.dimScrim.setVisibility(View.GONE);
+                    }
+                })
+                .start();
+
         Runnable cleanup = () -> {
             if (!isClosing) return;
-            snapshotView.setImageDrawable(null);
-            binding.coordinator.removeView(snapshotView);
+            if (binding != null) {
+                binding.dimScrim.animate().cancel();
+                binding.dimScrim.setAlpha(0f);
+                binding.dimScrim.setVisibility(View.GONE);
+                binding.detailsFragmentContainer.setVisibility(View.GONE);
+                binding.detailsFragmentContainer.setAlpha(1.0f);
+            }
             removeDetailsFragment();
             expandedItemView = null;
             isClosing = false;
@@ -357,7 +372,13 @@ public class UsedLibsFragment extends BaseFragment {
         });
 
         TransitionManager.beginDelayedTransition(binding.coordinator, transform);
-        snapshotView.setVisibility(View.INVISIBLE);
+        currentCornerRadius = 0f;
+        container.setScaleX(1.0f);
+        container.setScaleY(1.0f);
+        container.setTranslationX(0f);
+        container.setTranslationY(0f);
+        container.setClipToOutline(false);
+        container.setVisibility(View.INVISIBLE);
         targetItemView.setVisibility(View.VISIBLE);
     }
 

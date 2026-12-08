@@ -57,8 +57,8 @@ public class ActivityMediaController {
             public void onMediaItemTransition(@Nullable MediaItem mediaItem, int reason) {
                 if (mediaItem != null) {
 					ActivityRootBinding binding = activity.getBinding();
-                    if (!binding.expandedPlayer.toggleView.isAnimating() && controller.isPlaying()) binding.expandedPlayer.toggleView.startAnimation();
-                    if (binding.expandedPlayer.toggleView.isAnimating() && !(controller.getPlaybackState() == Player.STATE_READY || controller.getPlaybackState() == Player.STATE_BUFFERING)) binding.expandedPlayer.toggleView.stopAnimation();
+                    if (!binding.expandedPlayer.toggleView.isAnimating() && (controller.isPlaying() || controller.getPlayWhenReady())) binding.expandedPlayer.toggleView.startAnimation();
+                    if (binding.expandedPlayer.toggleView.isAnimating() && !controller.getPlayWhenReady() && !(controller.getPlaybackState() == Player.STATE_READY || controller.getPlaybackState() == Player.STATE_BUFFERING)) binding.expandedPlayer.toggleView.stopAnimation();
 
                 }
             }
@@ -87,7 +87,8 @@ public class ActivityMediaController {
 					activity.getBinding().expandedPlayer.toggleView.stopAnimation();
 					activity.getBinding().expandedPlayer.songSeekbar.setAnimate(false);
                 } else if (playbackState == Player.STATE_IDLE) {
-                    CallbackInterface.mlFrag().updateActiveItem(-1);
+                    if (CallbackInterface.mlFrag() != null) CallbackInterface.mlFrag().updateActiveSong(null);
+                    if (CallbackInterface.srFrag() != null) CallbackInterface.srFrag().updateActiveSong(null);
                 }
             }
         });

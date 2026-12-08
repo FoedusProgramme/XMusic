@@ -13,6 +13,8 @@
         android:layout_width="match_parent"
         android:fitsSystemWindows="true"
         android:background="@android:color/transparent"
+        app:elevation="0dp"
+        android:stateListAnimator="@null"
         app:liftOnScrollColor="@android:color/transparent"
         android:id="@+id/appbar">
 
@@ -54,11 +56,20 @@
 
     </com.xapps.media.xmusic.ui.scroll.SpringOverScrollLayout>
 
+    <View
+        android:id="@+id/dim_scrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:alpha="0"
+        android:background="#000000"
+        android:clickable="false"
+        android:focusable="false"
+        android:visibility="gone" />
+
     <androidx.fragment.app.FragmentContainerView
         android:id="@+id/details_fragment_container"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:visibility="gone"
-        android:elevation="8dp" />
+        android:visibility="gone" />
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

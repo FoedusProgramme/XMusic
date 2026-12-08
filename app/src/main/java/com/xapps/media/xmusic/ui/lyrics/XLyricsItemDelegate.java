@@ -46,6 +46,8 @@ public class XLyricsItemDelegate {
     private boolean bgPressed = false;
     private float mainRippleAlpha = 0f;
     private float bgRippleAlpha = 0f;
+    private float mainPressScale = 1.0f;
+    private float bgPressScale = 1.0f;
 
     private static final BlurMaskFilter[] BLUR_CACHE = new BlurMaskFilter[64];
     static {
@@ -296,6 +298,14 @@ public class XLyricsItemDelegate {
         bgRippleAlpha += (bgTargetAlpha - bgRippleAlpha) * (bgPressed ? 15f : 8f) * dt;
         if (Math.abs(bgTargetAlpha - bgRippleAlpha) < 0.001f) bgRippleAlpha = bgTargetAlpha;
 
+        float mainTargetScale = mainPressed ? 0.95f : 1.0f;
+        mainPressScale += (mainTargetScale - mainPressScale) * (mainPressed ? 20f : 12f) * dt;
+        if (Math.abs(mainTargetScale - mainPressScale) < 0.001f) mainPressScale = mainTargetScale;
+
+        float bgTargetScale = bgPressed ? 0.95f : 1.0f;
+        bgPressScale += (bgTargetScale - bgPressScale) * (bgPressed ? 20f : 12f) * dt;
+        if (Math.abs(bgTargetScale - bgPressScale) < 0.001f) bgPressScale = bgTargetScale;
+
         if (Math.abs(targetBlurRadius - currentBlurRadius) > 0.01f) {
             currentBlurRadius += (targetBlurRadius - currentBlurRadius) * 8f * dt;
             int idx = Math.min(BLUR_CACHE.length - 1, Math.max(0, (int) (currentBlurRadius * 4f) - 1));
@@ -388,27 +398,22 @@ public class XLyricsItemDelegate {
             bgY += 6 * density * bgP;
         }
 
+        float r1Bot = (romajiView != null && currentRomajiH > 0) ? (romajiY + rawRomajiHeight) : (mainY + rawMainHeight);
+        float r1Left = globalPaddingLeft + (paddingLeft / 2f);
+        float r1Right = availableWidth - (paddingRight / 2f);
+
+        boolean hasMainScale = Math.abs(mainPressScale - 1.0f) > 0.0005f;
+        if (hasMainScale) {
+            canvas.save();
+            float cX = (r1Left + r1Right) / 2f;
+            float cY = (mainY + r1Bot) / 2f;
+            canvas.scale(mainPressScale, mainPressScale, cX, cY);
+        }
+
         if (mainRippleAlpha > 0.001f) {
             ripplePaint.setColor(currentColor);
             ripplePaint.setAlpha((int) (32 * mainRippleAlpha));
-            float rBot = (romajiView != null && currentRomajiH > 0) ? (romajiY + rawRomajiHeight) : (mainY + rawMainHeight);
-            canvas.drawRoundRect(globalPaddingLeft + (paddingLeft / 2f), mainY, availableWidth - (paddingRight / 2f), rBot, 12 * density, 12 * density, ripplePaint);
-        }
-        if (bgRippleAlpha > 0.001f && bgLineView != null) {
-            ripplePaint.setColor(currentColor);
-            ripplePaint.setAlpha((int) (18 * bgRippleAlpha));
-            float rBot = bgY + rawBgHeight;
-            float maxW = bgLineView.getMaxLineWidth();
-            float rW = maxW + 24 * density;
-            float rLeft, rRight;
-            if (visuallyRight) {
-                rRight = globalPaddingLeft + paddingLeft + textWidth + (paddingRight / 2f);
-                rLeft = rRight - rW;
-            } else {
-                rLeft = globalPaddingLeft + (paddingLeft / 2f);
-                rRight = rLeft + rW;
-            }
-            canvas.drawRoundRect(rLeft, bgY, rRight, rBot, 12 * density, 12 * density, ripplePaint);
+            canvas.drawRoundRect(r1Left, mainY, r1Right, r1Bot, 12 * density, 12 * density, ripplePaint);
         }
 
         if (mainLineView != null) {
@@ -434,20 +439,71 @@ public class XLyricsItemDelegate {
             }
             canvas.restore();
         }
-        if (bgLineView != null && currentBgH > 0) {
+
+        if (hasMainScale) {
+            canvas.restore();
+        }
+
+        if (bgLineView != null && (currentBgH > 0 || bgRippleAlpha > 0.001f || Math.abs(bgPressScale - 1.0f) > 0.0005f)) {
+            float r2Bot = bgY + rawBgHeight;
+            float maxW = bgLineView.getMaxLineWidth();
+            float rW = maxW + 24 * density;
+            float r2Left, r2Right;
+            if (visuallyRight) {
+                r2Right = globalPaddingLeft + paddingLeft + textWidth + (paddingRight / 2f);
+                r2Left = r2Right - rW;
+            } else {
+                r2Left = globalPaddingLeft + (paddingLeft / 2f);
+                r2Right = r2Left + rW;
+            }
+
+            boolean hasBgScale = Math.abs(bgPressScale - 1.0f) > 0.0005f;
+            if (hasBgScale) {
+                canvas.save();
+                float cX = (r2Left + r2Right) / 2f;
+                float cY = (bgY + r2Bot) / 2f;
+                canvas.scale(bgPressScale, bgPressScale, cX, cY);
+            }
+
+            if (bgRippleAlpha > 0.001f) {
+                ripplePaint.setColor(currentColor);
+                ripplePaint.setAlpha((int) (18 * bgRippleAlpha));
+                canvas.drawRoundRect(r2Left, bgY, r2Right, r2Bot, 12 * density, 12 * density, ripplePaint);
+            }
+
+            if (currentBgH > 0) {
+                canvas.save();
+                float slideY = bgY - (rawBgHeight * (1f - bgP));
+                canvas.translate(globalPaddingLeft + paddingLeft, slideY);
+                float scale = 0.7f + 0.3f * bgP;
+                canvas.scale(scale, scale, pivotX, 0f);
+                float alphaP = Math.max(0f, (bgP - 0.4f) / 0.6f);
+                float bgAlpha = 0.65f * alphaP;
+                if (bgAlpha > 0.01f) {
+                    bgLineView.setAlpha(bgAlpha);
+                    bgLineView.draw(canvas);
+                }
+                canvas.restore();
+            }
+
+            if (hasBgScale) {
+                canvas.restore();
+            }
+        }
+        if (dotsView != null && currentDotsH > 0) {
             canvas.save();
-            float slideY = bgY - (rawBgHeight * (1f - bgP));
-            canvas.translate(globalPaddingLeft + paddingLeft, slideY);
-            float scale = 0.7f + 0.3f * bgP;
-            canvas.scale(scale, scale, pivotX, 0f);
-            float alphaP = Math.max(0f, (bgP - 0.4f) / 0.6f);
-            float bgAlpha = 0.65f * alphaP;
-            if (bgAlpha > 0.01f) {
-                bgLineView.setAlpha(bgAlpha);
-                bgLineView.draw(canvas);
+            float slideY = currentY - (rawDotsHeight * (1f - dotsP));
+            canvas.translate(globalPaddingLeft + paddingLeft * 1.25f, slideY);
+            float scale = 0.7f + 0.3f * dotsP;
+            canvas.scale(scale, scale, textWidth / 2f, rawDotsHeight / 2f);
+            float alphaP = Math.max(0f, (dotsP - 0.4f) / 0.6f);
+            if (alphaP > 0.01f) {
+                dotsView.setAlpha(alphaP);
+                dotsView.draw(canvas);
             }
             canvas.restore();
         }
+        canvas.restoreToCount(saveCount);
         if (dotsView != null && currentDotsH > 0) {
             canvas.save();
             float slideY = currentY - (rawDotsHeight * (1f - dotsP));
@@ -483,6 +539,8 @@ public class XLyricsItemDelegate {
     public float getInactiveRestingHeight(float density) {
         if (mainLineView != null) {
             return (4 * density) + rawMainHeight;
+        } else if (bgLineView != null) {
+            return (4 * density) + rawBgHeight;
         }
         return 0f;
     }
@@ -590,6 +648,8 @@ public class XLyricsItemDelegate {
         if (isActive) return true;
         if (activeProgress > 0.01f) return true;
         if (mainLineView != null && !mainLineView.isColorTransitionFinished()) return true;
+        if (mainRippleAlpha > 0.001f || bgRippleAlpha > 0.001f) return true;
+        if (Math.abs(mainPressScale - 1.0f) > 0.001f || Math.abs(bgPressScale - 1.0f) > 0.001f) return true;
         return false;
     }
 }

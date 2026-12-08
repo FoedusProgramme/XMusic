@@ -23,6 +23,7 @@ public class ResumeState implements Serializable {
     public int currentIndex;
     public long positionMs;
     public float speed = 1.0f;
+    public String queueKey = "main";
     public ArrayList<ResumeSong> songs = new ArrayList<>();
 
     public ResumeState() {

@@ -243,10 +243,11 @@ public class SearchFragment extends BaseFragment implements FragmentCallback {
                 searchAll || searchAlbumArtist);
 
             new Handler(Looper.getMainLooper()).post(() -> {
-                if (!isAdded()) return;
+                if (!isAdded() || binding == null) return;
                 if (generation != searchGeneration) return;
                 if (searchAdapter == null) return;
                 searchAdapter.setData(results);
+                updateSearchResultsEmptyState(results.isEmpty());
                 binding.searchRecycler.scrollToPosition(0);
             });
         });
@@ -315,8 +316,8 @@ public class SearchFragment extends BaseFragment implements FragmentCallback {
             SearchItemMiddleBinding b = holder.binding;
 
             boolean active = song.path.equals(currentSong);
-
-            if (!a.getController().isPlaying()) b.vumeterView.pause(); else b.vumeterView.resume();
+            boolean notPlaying = a.getController() != null && !a.getController().isPlaying();
+            if (notPlaying) b.vumeterView.pause(); else b.vumeterView.resume();
 
             b.item.setChecked(active);
             b.vumeterFrame.setVisibility(active ? View.VISIBLE : View.INVISIBLE);
@@ -340,25 +341,17 @@ public class SearchFragment extends BaseFragment implements FragmentCallback {
 
             b.item.setOnClickListener(v -> {
                 int pos = holder.getBindingAdapterPosition();
-                currentPos = pos;
                 if (pos == RecyclerView.NO_POSITION) return;
                 if (a.getController() == null) return;
                 if (activity.miniPlayer.getState() == ExpressiveBottomSheet.STATE_SETTLING || activity.miniPlayer.getState() == ExpressiveBottomSheet.STATE_DRAGGING) return;
                 long now = System.currentTimeMillis();
                 if (now - lastClickTime < DEBOUNCE_MS) return;
                 lastClickTime = now;
-                String path = song.path;
-                int realIndex = -1;
-                for (int i = 0; i < RuntimeData.songs.size(); i++) {
-                    if (RuntimeData.songs.get(i).path.toString().equals(path)) {
-                        realIndex = i;
-                        break;
-                    }
-                }
-
-                if (realIndex == -1) return;
-                a.setSong(realIndex);
-                updateActiveItem(realIndex);
+                ArrayList<Song> searchQueue = getDataCopy();
+                if (pos >= searchQueue.size()) return;
+                currentPos = pos;
+                a.playQueue(searchQueue, pos, "search");
+                updateActiveSong(song.path);
             });
             b.optionsIcon.setOnClickListener(v -> {  
                 BottomSheetDragHandleView drag = new BottomSheetDragHandleView(getActivity());  
@@ -373,6 +366,20 @@ public class SearchFragment extends BaseFragment implements FragmentCallback {
         @Override
         public int getItemCount() {
             return data.size();
+        }
+
+        ArrayList<Song> getDataCopy() {
+            return new ArrayList<>(data);
+        }
+
+        int indexOfPath(@Nullable String path) {
+            if (path == null) return -1;
+            for (int i = 0; i < data.size(); i++) {
+                if (Objects.equals(data.get(i).path, path)) {
+                    return i;
+                }
+            }
+            return -1;
         }
 
         void setData(ArrayList<Song> newData) {
@@ -440,15 +447,28 @@ public class SearchFragment extends BaseFragment implements FragmentCallback {
         }
     }
 
-    public void updateActiveItem(int pos) {
-        currentPos = pos;
+    @Override
+    public void updateActiveSong(@Nullable String songPath) {
         oldSong = currentSong;
-        currentSong = pos >= 0? RuntimeData.songs.get(pos).path : "null";
+        currentSong = songPath != null ? songPath : "null";
+        currentPos = searchAdapter != null ? searchAdapter.indexOfPath(songPath) : -1;
         if (searchAdapter != null) searchAdapter.notifyDataSetChanged();
+    }
+
+    @Override
+    public void updateActiveItem(int pos) {
+        String path = (a != null && a.getUIManager() != null)
+                ? a.getUIManager().resolveActiveSongPath(pos)
+                : (pos >= 0 && pos < RuntimeData.songs.size() ? RuntimeData.songs.get(pos).path : null);
+        updateActiveSong(path);
     }
     
     public void updateVumeter(boolean b) {
-        if (a.getController() != null && currentPos == -1) currentPos = a.getController().getCurrentMediaItemIndex();
+        if (binding == null) return;
+        if (searchAdapter != null && currentPos == -1 && currentSong != null) {
+            currentPos = searchAdapter.indexOfPath(currentSong);
+        }
+        if (currentPos < 0) return;
         SearchListAdapter.ViewHolder v = (SearchListAdapter.ViewHolder) binding.searchRecycler.findViewHolderForAdapterPosition(currentPos);
         if (v != null) {
             if (b) {
@@ -478,7 +498,31 @@ public class SearchFragment extends BaseFragment implements FragmentCallback {
             ArrayList<Song> initial = SongSearchHelper.search("", true, true, true, true);
             searchAdapter = new SearchListAdapter(context, initial);
             binding.searchRecycler.setAdapter(searchAdapter);
+            updateMainLibraryEmptyState();
+            updateSearchResultsEmptyState(initial.isEmpty());
+            binding.searchEmptyRefreshButton.setOnClickListener(v -> loadSongs());
         });
+    }
+
+    private void updateMainLibraryEmptyState() {
+        if (binding == null) return;
+        boolean libraryEmpty = RuntimeData.songs.isEmpty();
+        binding.recentsList.setVisibility(libraryEmpty ? View.GONE : View.VISIBLE);
+        binding.searchEmptyMainLayout.setVisibility(libraryEmpty ? View.VISIBLE : View.GONE);
+    }
+
+    private void updateSearchResultsEmptyState(boolean resultsEmpty) {
+        if (binding == null) return;
+        boolean libraryEmpty = RuntimeData.songs.isEmpty();
+        boolean showEmpty = libraryEmpty || resultsEmpty;
+        binding.searchRecycler.setVisibility(showEmpty ? View.GONE : View.VISIBLE);
+        binding.searchEmptyResultsLayout.setVisibility(showEmpty ? View.VISIBLE : View.GONE);
+        if (showEmpty) {
+            binding.searchEmptyResultsTitle.setText(libraryEmpty ? "No songs found" : "No matching results");
+            binding.searchEmptyResultsSubtitle.setText(libraryEmpty
+                    ? "Your music library is empty"
+                    : "Try a different search or filter");
+        }
     }
     
     @Override

@@ -268,15 +268,23 @@ public class DataManager {
         return sp.getFloat("playback_pitch", 1.0f);
     }
 
-    public static void setSpeedTempoLocked(boolean b) {
-        sp.edit().putBoolean("speed_tempo_locked", b).apply();
+    public static void setSpeedPitchLocked(boolean b) {
+        sp.edit().putBoolean("speed_pitch_locked", b).apply();
     }
 
-    public static boolean isSpeedTempoLocked() {
-        return sp.getBoolean("speed_tempo_locked", false);
+    public static boolean isSpeedPitchLocked() {
+        return sp.getBoolean("speed_pitch_locked", sp.getBoolean("speed_tempo_locked", false));
     }
 
     public static boolean isExpressiveSeekbarEnabled() {
         return sp.getBoolean("expressive_seekbar", false);
+    }
+
+    public static void setLyricsOffset(float f) {
+        sp.edit().putFloat("lyrics_offset", f).apply();
+    }
+
+    public static float getLyricsOffset() {
+        return sp.getFloat("lyrics_offset", 0.28f);
     }
 }

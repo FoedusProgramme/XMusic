@@ -102,6 +102,7 @@ public class XLyricsLineView extends View {
         int width;
     }
 
+    @SuppressWarnings("ClassEscapesDefinedScope")
     protected volatile LayoutCache layoutCache;
 
     protected static class VisualCluster {
@@ -151,6 +152,7 @@ public class XLyricsLineView extends View {
             sharedTypeface = Typeface.create(customFont, Typeface.BOLD);
         }
         textPaint.setTypeface(sharedTypeface);
+        //noinspection SpellCheckingInspection
         textPaint.setFontFeatureSettings("'liga' 0, 'clig' 0");
         setClipToOutline(false);
         setClickable(false);

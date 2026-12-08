@@ -71,6 +71,7 @@ public class XLyricsView extends NestedScrollView {
     private Paint debugHeaderPaint;
 
     private float touchStartY = 0f;
+    private float lyricsOffset = DataManager.getLyricsOffset();
     private int touchSlop;
     private XLyricsItemDelegate pressedDelegate;
     private int pressedPart = 0;
@@ -81,7 +82,7 @@ public class XLyricsView extends NestedScrollView {
             int screenHeight = getHeight();
             if (screenHeight > 0) {
                 float activeMainCenterY = getTargetCenterY(targetIndex, screenHeight, density);
-                float focalY = screenHeight * 0.28f;
+                float focalY = screenHeight * lyricsOffset;
                 float desiredScrollY = Math.max(0, Math.min(activeMainCenterY - focalY, getScrollRange()));
                 float currentScrollY = (preciseScrollY >= 0f) ? preciseScrollY : getScrollY();
                 float distance = Math.abs(desiredScrollY - currentScrollY);
@@ -125,6 +126,13 @@ public class XLyricsView extends NestedScrollView {
 
     public boolean isDebugMode() {
         return isDebugMode;
+    }
+
+    public void setLyricsOffset(float f) {
+        lyricsOffset = f;
+        requestLayout();
+        invalidate();
+        recoverScroll();
     }
 
     public void setEnableBlurs(boolean enable) {
@@ -354,9 +362,14 @@ public class XLyricsView extends NestedScrollView {
         cancelStaticScrollAnimator();
     }
 
+    private float getFirstLineCenterOffset(float density) {
+        if (lineDelegates.isEmpty()) return 0f;
+        return lineDelegates.get(0).getTargetRelativeCenterY(density);
+    }
+
     private float getTargetCenterY(int targetIdx, int screenHeight, float density) {
-        if (targetIdx < 0 || targetIdx >= lineDelegates.size()) return screenHeight * 0.28f;
-        float currentY = screenHeight * 0.28f;
+        if (targetIdx < 0 || targetIdx >= lineDelegates.size()) return screenHeight * lyricsOffset;
+        float currentY = (screenHeight * lyricsOffset) - getFirstLineCenterOffset(density);
         for (int i = 0; i < targetIdx; i++) {
             XLyricsItemDelegate delegate = lineDelegates.get(i);
             float h = delegate.getInactiveRestingHeight(density);
@@ -377,12 +390,12 @@ public class XLyricsView extends NestedScrollView {
 
     private int findClosestLineIndexToScroll(float scrollY, int screenHeight, float density) {
         if (lineDelegates.isEmpty()) return 0;
-        float focalY = screenHeight * 0.28f;
+        float focalY = screenHeight * lyricsOffset;
         float currentFocalY = scrollY + focalY;
         int closestIdx = 0;
         float minDiff = Float.MAX_VALUE;
 
-        float currentY = screenHeight * 0.28f;
+        float currentY = (screenHeight * lyricsOffset) - getFirstLineCenterOffset(density);
         for (int i = 0; i < lineDelegates.size(); i++) {
             XLyricsItemDelegate delegate = lineDelegates.get(i);
             float centerY = currentY + delegate.getTargetRelativeCenterY(density);
@@ -495,7 +508,7 @@ public class XLyricsView extends NestedScrollView {
         }
 
         float activeMainCenterY = getTargetCenterY(newTargetIndex, screenHeight, density);
-        float focalY = screenHeight * 0.28f;
+        float focalY = screenHeight * lyricsOffset;
         float newDesiredScrollY = Math.max(0, Math.min(activeMainCenterY - focalY, getScrollRange()));
 
         targetIndex = newTargetIndex;
@@ -556,7 +569,7 @@ public class XLyricsView extends NestedScrollView {
         getCurrentY(screenHeight, density);
 
         float activeMainCenterY = getTargetCenterY(targetIdx, screenHeight, density);
-        float focalY = screenHeight * 0.28f;
+        float focalY = screenHeight * lyricsOffset;
         float desiredScrollY = Math.max(0, Math.min(activeMainCenterY - focalY, getScrollRange()));
 
         float currentScrollY = (preciseScrollY >= 0f) ? preciseScrollY : getScrollY();
@@ -701,11 +714,12 @@ public class XLyricsView extends NestedScrollView {
         int hSize = MeasureSpec.getSize(heightMeasureSpec);
         int screenHeight = hSize != 0 ? hSize : (getMeasuredHeight() != 0 ? getMeasuredHeight() : getResources().getDisplayMetrics().heightPixels);
         float currentY = getCurrentY(screenHeight, density);
-        setChildMeasuredDimension(availableWidth, (int) (currentY + (screenHeight * 0.75f)));
+        float bottomPadding = screenHeight * Math.max(0.25f, 1.0f - lyricsOffset);
+        setChildMeasuredDimension(availableWidth, (int) (currentY + bottomPadding));
     }
 
     private float getCurrentY(int screenHeight, float density) {
-        float currentY = screenHeight * 0.28f;
+        float currentY = (screenHeight * lyricsOffset) - getFirstLineCenterOffset(density);
         for (int i = 0; i < lineDelegates.size(); i++) {
             XLyricsItemDelegate delegate = lineDelegates.get(i);
             delegate.updateDynamicHeights(density);
@@ -731,7 +745,8 @@ public class XLyricsView extends NestedScrollView {
     public int getScrollRange() {
         int screenHeight = getHeight();
         if (screenHeight > 0 && liveContentBottom > 0f) {
-            int childSize = (int) (liveContentBottom + (screenHeight * 0.75f));
+            float bottomPadding = screenHeight * Math.max(0.25f, 1.0f - lyricsOffset);
+            int childSize = (int) (liveContentBottom + bottomPadding);
             int parentSpace = screenHeight - getPaddingTop() - getPaddingBottom();
             return Math.max(0, childSize - parentSpace);
         }

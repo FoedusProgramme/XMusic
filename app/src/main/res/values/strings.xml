@@ -137,6 +137,24 @@
     <string name="text_nick_big_help">Big help and advice with a lotttt of stuff, Thanks!</string>
     <string name="person_piyush">Piyush</string>
     <string name="text_big_help_piyush">Helped me a lot with optimizing my lyrics module, Thanks!</string>
-    <string name="bs_playback_speed_tempo_title"><![CDATA[Playback Speed & Tempo]]></string>
+    <string name="bs_playback_speed_pitch_title"><![CDATA[Playback Speed & Pitch]]></string>
     <string name="tab_layout_desc">Navigate Tabs</string>
+    <string name="recent_artists">Recent Artists</string>
+    <string name="play_all">Play</string>
+    <string name="songs_section_title">Songs</string>
+    <string name="artist_wip_title">Albums &amp; Artist Bio</string>
+    <string name="artist_wip_subtitle">More sections are currently work in progress</string>
+    <string name="queue_title">Up Next</string>
+    <string name="queue_song_count_one">%1$d song</string>
+    <string name="queue_song_count_many">%1$d songs</string>
+    <string name="queue_remove">Remove from queue</string>
+    <string name="queue_play_now">Play now</string>
+    <string name="queue_play_next">Play next</string>
+    <string name="queue_go_to_artist">Go to artist</string>
+    <string name="queue_undo">Undo</string>
+    <string name="queue_removed_snackbar">Removed \"%1$s\"</string>
+    <string name="queue_last_song_guard">Keep at least one song in queue</string>
+    <string name="queue_shuffle_desc">Shuffle queue</string>
+    <string name="queue_scroll_current_desc">Scroll to current song</string>
+    <string name="queue_drag_desc">Reorder track</string>
 </resources>

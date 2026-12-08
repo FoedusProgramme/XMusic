@@ -8,8 +8,11 @@ public class RuntimeData {
     public static ArrayList<Song> songs = new ArrayList<>();
     public static ArrayList<Artist> artists = new ArrayList<>();
 
-    public static Scheme darkColors = new Scheme();
-    public static Scheme lightColors = new Scheme();
+    public static volatile Scheme darkColors = new Scheme();
+    public static volatile Scheme lightColors = new Scheme();
+    public static volatile Scheme oldDarkColors = new Scheme();
+    public static volatile Scheme oldLightColors = new Scheme();
+    public static volatile boolean hasCoverColors = false;
     public static Scheme themeColors = new Scheme();
 
 }

@@ -59,7 +59,7 @@ import kotlin.Unit;
 public class SongsListFragment extends BaseFragment implements FragmentCallback {
 
     public FragmentSongsListBinding binding;
-    private int currentSongID, oldSongID = -1;
+    private int currentSongID = -1, oldSongID = -1;
     private int oldPos = -1;
     private int currentPos= -1;
     public final Fragment f = this;
@@ -71,6 +71,7 @@ public class SongsListFragment extends BaseFragment implements FragmentCallback 
     private ActivityRootBinding activity;
     private RootActivity a;
     private SongsListAdapter songsAdapter;
+    private HeaderAdapter headerAdapter;
     private boolean isPlaying = false;
     private ExecutorService executor = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors());
     private Handler mainHandler;
@@ -80,6 +81,12 @@ public class SongsListFragment extends BaseFragment implements FragmentCallback 
     private ConcatAdapter concatAdapter;
 
     private boolean forceUpdate = false;
+    private boolean isUserRefreshing = false;
+    private boolean isSortingInProgress = false;
+    private boolean isSortSheetShowing = false;
+    private boolean pendingOrderedReveal = false;
+    private long refreshStartTime = 0L;
+    private int sortGeneration = 0;
 
     private FastScroller scroller;
 
@@ -107,10 +114,9 @@ public class SongsListFragment extends BaseFragment implements FragmentCallback 
         placeholder = ContextCompat.getDrawable(getActivity(), R.drawable.placeholder_small);
         imageSize = XUtils.convertToPx(getActivity(), 45f);
         ViewKt.doOnLayout(activity.bottomNavigation, v -> {
-            if (getActivity() == null) return Unit.INSTANCE;
+            if (getActivity() == null || binding == null) return Unit.INSTANCE;
             lastSpacing = activity.bottomNavigation.getHeight()*2;
             binding.songsList.addItemDecoration(new BottomSpacingDecoration(lastSpacing));
-            binding.songsList.setLayoutManager(new LinearLayoutManager(getContext()));
             return Unit.INSTANCE;
         });
 
@@ -128,6 +134,20 @@ public class SongsListFragment extends BaseFragment implements FragmentCallback 
     }
 
     @Override
+    public void onDestroyView() {
+        super.onDestroyView();
+        isUserRefreshing = false;
+        isSortingInProgress = false;
+        isSortSheetShowing = false;
+        pendingOrderedReveal = false;
+        concatAdapter = null;
+        songsAdapter = null;
+        headerAdapter = null;
+        scroller = null;
+        binding = null;
+    }
+
+    @Override
     public void onDestroy() {
         super.onDestroy();
         executor.shutdown();
@@ -140,11 +160,27 @@ public class SongsListFragment extends BaseFragment implements FragmentCallback 
 
     }
 
+    private boolean isSortOrRefreshBlocked() {
+        if (binding == null) return true;
+        if (isSortingInProgress || isUserRefreshing || binding.swipeRefreshLayout.isRefreshing()) {
+            return true;
+        }
+        RecyclerView.ItemAnimator animator = binding.songsList.getItemAnimator();
+        return animator != null && animator.isRunning();
+    }
+
     public void setUpListeners() {
         binding.swipeRefreshLayout.setOnRefreshListener(() -> {
             if (scroller != null) {
                 scroller.setForceHidden(true);
             }
+            isUserRefreshing = true;
+            refreshStartTime = SystemClock.uptimeMillis();
+            binding.songsList.animate()
+                    .alpha(0.55f)
+                    .setDuration(200L)
+                    .setInterpolator(new PathInterpolator(0.3f, 0f, 0.8f, 0.15f))
+                    .start();
             forceUpdate = true;
             SongMetadataHelper.clearCachedList();
             loadSongs();
@@ -168,7 +204,7 @@ public class SongsListFragment extends BaseFragment implements FragmentCallback 
         public SongsListAdapter(Context c, ArrayList<Song> arraylist) {
             int resId = R.drawable.placeholder_small;
             Uri uri = Uri.parse("android.resource://" + c.getPackageName() + "/" + resId);
-            data = arraylist;
+            data = new ArrayList<>(arraylist);
         }
 
         @NonNull
@@ -188,6 +224,18 @@ public class SongsListFragment extends BaseFragment implements FragmentCallback 
         @Override
         public void onBindViewHolder(ViewHolder holder, int position) {
             View view = holder.itemView;
+            view.animate().cancel();
+            if (pendingOrderedReveal) {
+                view.setAlpha(0f);
+                view.setScaleX(0.94f);
+                view.setScaleY(0.94f);
+                view.setTranslationY(XUtils.convertToPx(view.getContext(), 14f));
+            } else {
+                view.setAlpha(1f);
+                view.setScaleX(1f);
+                view.setScaleY(1f);
+                view.setTranslationY(0f);
+            }
             SongItemMiddleBinding binding = SongItemMiddleBinding.bind(view);
             if (a.getController() != null && !a.getController().isPlaying()) binding.vumeterView.pause(); else binding.vumeterView.resume();
             if (getItemId(position) == currentSongID) {
@@ -281,9 +329,124 @@ public class SongsListFragment extends BaseFragment implements FragmentCallback 
             }
         }
 
-        public void updateData(ArrayList<Song> a) {
-            data = a;
-            notifyDataSetChanged();
+        public int indexOfPath(@Nullable String path) {
+            if (path == null) return -1;
+            for (int i = 0; i < data.size(); i++) {
+                if (Objects.equals(data.get(i).path, path)) {
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        public void updateData(@NonNull ArrayList<Song> newList) {
+            final int gen = ++sortGeneration;
+            final ArrayList<Song> newSnapshot = new ArrayList<>(newList);
+            if (binding == null || !isAdded()) return;
+            ArrayList<SongsListAdapter.ViewHolder> visibleOut = collectSortedSongHolders();
+            if (this.data.isEmpty() || visibleOut.isEmpty()) {
+                data.clear();
+                data.addAll(newSnapshot);
+                recomputeCurrentPos();
+                pendingOrderedReveal = true;
+                notifyDataSetChanged();
+                binding.songsList.post(() -> {
+                    if (gen != sortGeneration || binding == null || !isAdded()) return;
+                    playRefreshRevealAnimation();
+                    isSortingInProgress = false;
+                });
+                return;
+            }
+
+            float dipPx = XUtils.convertToPx(requireContext(), 10f);
+            PathInterpolator accel = new PathInterpolator(0.3f, 0f, 1f, 1f);
+            for (int i = 0; i < visibleOut.size(); i++) {
+                View view = visibleOut.get(i).itemView;
+                view.animate().cancel();
+                view.animate()
+                        .alpha(0f)
+                        .translationY(dipPx)
+                        .scaleX(0.96f)
+                        .scaleY(0.96f)
+                        .setStartDelay(Math.min(i, 6) * 8L)
+                        .setDuration(105L)
+                        .setInterpolator(accel)
+                        .start();
+            }
+
+            mainHandler.postDelayed(() -> {
+                if (gen != sortGeneration || binding == null || !isAdded()) return;
+                data.clear();
+                data.addAll(newSnapshot);
+                recomputeCurrentPos();
+                pendingOrderedReveal = true;
+                if (binding.songsList.getItemAnimator() != null) {
+                    binding.songsList.getItemAnimator().endAnimations();
+                }
+                notifyDataSetChanged();
+                binding.songsList.post(() -> {
+                    if (gen != sortGeneration || binding == null || !isAdded()) return;
+                    playRefreshRevealAnimation();
+                    isSortingInProgress = false;
+                });
+            }, 160L);
+        }
+
+        private void recomputeCurrentPos() {
+            if (currentSongID != -1) {
+                currentPos = -1;
+                for (int idx = 0; idx < data.size(); idx++) {
+                    if ((int) getItemId(idx) == currentSongID) {
+                        currentPos = idx;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    private static class SongDiffCallback extends DiffUtil.Callback {
+        private final ArrayList<Song> oldList;
+        private final ArrayList<Song> newList;
+
+        SongDiffCallback(@NonNull ArrayList<Song> oldList, @NonNull ArrayList<Song> newList) {
+            this.oldList = oldList;
+            this.newList = newList;
+        }
+
+        @Override
+        public int getOldListSize() {
+            return oldList.size();
+        }
+
+        @Override
+        public int getNewListSize() {
+            return newList.size();
+        }
+
+        @Override
+        public boolean areItemsTheSame(int oldItemPosition, int newItemPosition) {
+            return Objects.equals(oldList.get(oldItemPosition).path, newList.get(newItemPosition).path);
+        }
+
+        @Override
+        public boolean areContentsTheSame(int oldItemPosition, int newItemPosition) {
+            if (getGroupType(oldItemPosition, oldList.size()) != getGroupType(newItemPosition, newList.size())) {
+                return false;
+            }
+            Song o = oldList.get(oldItemPosition);
+            Song n = newList.get(newItemPosition);
+            return o.dateModified == n.dateModified
+                    && Objects.equals(o.title, n.title)
+                    && Objects.equals(o.artist, n.artist);
+        }
+
+        private static int getGroupType(int pos, int size) {
+            if (size == 1) return -1;
+            if (size == 2) return pos == 0 ? 0 : 2;
+            if (pos == 0) return 0;
+            if (pos == size - 1) return 2;
+            return 1;
         }
     }
 
@@ -293,6 +456,32 @@ public class SongsListFragment extends BaseFragment implements FragmentCallback 
         public HeaderViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
             View headerView = LayoutInflater.from(parent.getContext()).inflate(R.layout.header_view, parent, false);
             return new HeaderViewHolder(headerView);
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull HeaderViewHolder holder, int position, @NonNull List<Object> payloads) {
+            if (!payloads.isEmpty()) {
+                MaterialButton filterButton = holder.itemView.findViewById(R.id.sort_filter_button);
+                filterButton.setText(getSortLabel(DataManager.getSongFilterType()));
+                return;
+            }
+            super.onBindViewHolder(holder, position, payloads);
+        }
+
+        private String getSortLabel(SongSorter.SortBy sortBy) {
+            switch (sortBy) {
+                case TITLE: return getString(R.string.sort_name);
+                case ARTIST: return getString(R.string.sort_artist);
+                case ALBUM: return getString(R.string.sort_album);
+                case ALBUM_ARTIST: return getString(R.string.sort_album_artist);
+                case YEAR: return getString(R.string.sort_year);
+                case TRACK: return getString(R.string.sort_track);
+                case DURATION: return "Duration";
+                case DATE_ADDED: return getString(R.string.sort_date_added);
+                case DATE_MODIFIED: return getString(R.string.sort_date_modified);
+                case SIZE: return getString(R.string.sort_size);
+                default: return getString(R.string.sort_by);
+            }
         }
 
         @Override
@@ -322,25 +511,62 @@ public class SongsListFragment extends BaseFragment implements FragmentCallback 
                 .setThumbDrawable(thumbDrawable).build();
             });
             View view = holder.itemView;
-            TextView sg = view.findViewById(R.id.songs_count);
-            sg.setText(getString(R.string.songs_count_format, size));
             MaterialButton orderButton = view.findViewById(R.id.order_type_button);
             orderButton.setChecked(!DataManager.isDescendingOrder());
             MaterialButton filterButton = view.findViewById(R.id.sort_filter_button);
-            MaterialSplitButton msb =  view.findViewById(R.id.split_button);
+            filterButton.setText(getSortLabel(DataManager.getSongFilterType()));
+            MaterialButton playAllButton = view.findViewById(R.id.play_all_button);
+            MaterialButton shuffleAllButton = view.findViewById(R.id.shuffle_all_button);
+
+            playAllButton.setOnClickListener(v -> {
+                if (a == null || a.getController() == null || RuntimeData.songs.isEmpty()) return;
+                if (activity.miniPlayer.getState() == ExpressiveBottomSheet.STATE_SETTLING
+                        || activity.miniPlayer.getState() == ExpressiveBottomSheet.STATE_DRAGGING) return;
+                long currentTime = System.currentTimeMillis();
+                if (currentTime - lastClickTime < DEBOUNCE_MS) return;
+                lastClickTime = currentTime;
+                a.setSong(0);
+                updateActiveItem(0);
+            });
+
+            shuffleAllButton.setOnClickListener(v -> shuffle());
             orderButton.setOnClickListener(v -> {
                 boolean b = orderButton.isChecked();
+                if (isSortOrRefreshBlocked() || isSortSheetShowing) {
+                    orderButton.setChecked(!b);
+                    return;
+                }
+                isSortingInProgress = true;
                 DataManager.setDescendingOrder(!b);
                 SongSorter.sort(RuntimeData.songs, DataManager.getSongFilterType(), !b, sorted -> {
+                    if (binding == null || songsAdapter == null || a == null) {
+                        isSortingInProgress = false;
+                        return;
+                    }
                     RuntimeData.songs = sorted;
                     songsAdapter.updateData(sorted);
                     a.updateSongsQueue(RuntimeData.songs);
                 });
             });
             filterButton.setOnClickListener(v -> {
+                if (isSortOrRefreshBlocked() || isSortSheetShowing) return;
+                isSortSheetShowing = true;
                 LayoutFiltersContainerBinding b = LayoutFiltersContainerBinding.inflate(getLayoutInflater());
                 BottomSheetDialog bs = new BottomSheetDialog(requireContext());
+                bs.getBehavior().setFitToContents(true);
+                bs.getBehavior().setSkipCollapsed(true);
+                bs.getBehavior().setState(BottomSheetBehavior.STATE_EXPANDED);
                 bs.setContentView(b.getRoot());
+                bs.setOnShowListener(dialog -> {
+                    BottomSheetDialog d = (BottomSheetDialog) dialog;
+                    FrameLayout bottomSheet = d.findViewById(com.google.android.material.R.id.design_bottom_sheet);
+                    if (bottomSheet != null) {
+                        BottomSheetBehavior<FrameLayout> behavior = BottomSheetBehavior.from(bottomSheet);
+                        behavior.setFitToContents(true);
+                        behavior.setSkipCollapsed(true);
+                        behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
+                    }
+                });
                 switch (DataManager.getSongFilterType()) {
                     case TITLE :
                         b.firstItem.setChecked(true);
@@ -403,100 +629,50 @@ public class SongsListFragment extends BaseFragment implements FragmentCallback 
                         b.tenthText.setTypeface(b.tenthText.getTypeface(), Typeface.BOLD);
                         break;
                 }
-                b.firstItem.setOnClickListener(v2 -> {
-                    DataManager.setSongFilterType(SongSorter.SortBy.TITLE);
-                    SongSorter.sort(RuntimeData.songs, SongSorter.SortBy.TITLE, DataManager.isDescendingOrder(), sortedMap -> {
+                View.OnClickListener applyFilter = viewClicked -> {
+                    if (isSortOrRefreshBlocked()) return;
+                    SongSorter.SortBy sortBy;
+                    int id = viewClicked.getId();
+                    if (id == R.id.first_item) sortBy = SongSorter.SortBy.TITLE;
+                    else if (id == R.id.second_item) sortBy = SongSorter.SortBy.ARTIST;
+                    else if (id == R.id.third_item) sortBy = SongSorter.SortBy.ALBUM;
+                    else if (id == R.id.fourth_item) sortBy = SongSorter.SortBy.ALBUM_ARTIST;
+                    else if (id == R.id.fifth_item) sortBy = SongSorter.SortBy.YEAR;
+                    else if (id == R.id.sixth_item) sortBy = SongSorter.SortBy.TRACK;
+                    else if (id == R.id.seventh_item) sortBy = SongSorter.SortBy.DURATION;
+                    else if (id == R.id.eighth_item) sortBy = SongSorter.SortBy.DATE_ADDED;
+                    else if (id == R.id.ninth_item) sortBy = SongSorter.SortBy.DATE_MODIFIED;
+                    else sortBy = SongSorter.SortBy.SIZE;
+
+                    isSortingInProgress = true;
+                    DataManager.setSongFilterType(sortBy);
+                    filterButton.setText(getSortLabel(sortBy));
+                    SongSorter.sort(RuntimeData.songs, sortBy, DataManager.isDescendingOrder(), sortedMap -> {
+                        if (binding == null || songsAdapter == null || a == null) {
+                            isSortingInProgress = false;
+                            return;
+                        }
                         RuntimeData.songs = sortedMap;
                         songsAdapter.updateData(sortedMap);
                         a.updateSongsQueue(RuntimeData.songs);
                     });
                     bs.dismiss();
-                });
-                b.secondItem.setOnClickListener(v2 -> {
-                    DataManager.setSongFilterType(SongSorter.SortBy.ARTIST);
-                    SongSorter.sort(RuntimeData.songs, SongSorter.SortBy.ARTIST, DataManager.isDescendingOrder(), sortedMap -> {
-                        RuntimeData.songs = sortedMap;
-                        songsAdapter.updateData(sortedMap);
-                        a.updateSongsQueue(RuntimeData.songs);
-                    });
-                    bs.dismiss();
-                });
-                b.thirdItem.setOnClickListener(v2 -> {
-                    DataManager.setSongFilterType(SongSorter.SortBy.ALBUM);
-                    SongSorter.sort(RuntimeData.songs, SongSorter.SortBy.ALBUM, DataManager.isDescendingOrder(), sortedMap -> {
-                        RuntimeData.songs = sortedMap;
-                        songsAdapter.updateData(sortedMap);
-                        a.updateSongsQueue(RuntimeData.songs);
-                    });
-                    bs.dismiss();
-                });
-                b.fourthItem.setOnClickListener(v2 -> {
-                    DataManager.setSongFilterType(SongSorter.SortBy.ALBUM_ARTIST);
-                    SongSorter.sort(RuntimeData.songs, SongSorter.SortBy.ALBUM_ARTIST, DataManager.isDescendingOrder(), sortedMap -> {
-                        RuntimeData.songs = sortedMap;
-                        songsAdapter.updateData(sortedMap);
-                        a.updateSongsQueue(RuntimeData.songs);
-                    });
-                    bs.dismiss();
-                });
-                b.fifthItem.setOnClickListener(v2 -> {
-                    DataManager.setSongFilterType(SongSorter.SortBy.YEAR);
-                    SongSorter.sort(RuntimeData.songs, SongSorter.SortBy.YEAR, DataManager.isDescendingOrder(), sortedMap -> {
-                        RuntimeData.songs = sortedMap;
-                        songsAdapter.updateData(sortedMap);
-                        a.updateSongsQueue(RuntimeData.songs);
-                    });
-                    bs.dismiss();
-                });
-                b.sixthItem.setOnClickListener(v2 -> {
-                    DataManager.setSongFilterType(SongSorter.SortBy.TRACK);
-                    SongSorter.sort(RuntimeData.songs, SongSorter.SortBy.TRACK, DataManager.isDescendingOrder(), sortedMap -> {
-                        RuntimeData.songs = sortedMap;
-                        songsAdapter.updateData(sortedMap);
-                        a.updateSongsQueue(RuntimeData.songs);
-                    });
-                    bs.dismiss();
-                });
-                b.seventhItem.setOnClickListener(v2 -> {
-                    DataManager.setSongFilterType(SongSorter.SortBy.DURATION);
-                    SongSorter.sort(RuntimeData.songs, SongSorter.SortBy.DURATION, DataManager.isDescendingOrder(), sortedMap -> {
-                        RuntimeData.songs = sortedMap;
-                        songsAdapter.updateData(sortedMap);
-                        a.updateSongsQueue(RuntimeData.songs);
-                    });
-                    bs.dismiss();
-                });
-                b.eighthItem.setOnClickListener(v2 -> {
-                    DataManager.setSongFilterType(SongSorter.SortBy.DATE_ADDED);
-                    SongSorter.sort(RuntimeData.songs, SongSorter.SortBy.DATE_ADDED, DataManager.isDescendingOrder(), sortedMap -> {
-                        RuntimeData.songs = sortedMap;
-                        songsAdapter.updateData(sortedMap);
-                        a.updateSongsQueue(RuntimeData.songs);
-                    });
-                    bs.dismiss();
-                });
-                b.ninthItem.setOnClickListener(v2 -> {
-                    DataManager.setSongFilterType(SongSorter.SortBy.DATE_MODIFIED);
-                    SongSorter.sort(RuntimeData.songs, SongSorter.SortBy.DATE_MODIFIED, DataManager.isDescendingOrder(), sortedMap -> {
-                        RuntimeData.songs = sortedMap;
-                        songsAdapter.updateData(sortedMap);
-                        a.updateSongsQueue(RuntimeData.songs);
-                    });
-                    bs.dismiss();
-                });
-                b.tenthItem.setOnClickListener(v2 -> {
-                    DataManager.setSongFilterType(SongSorter.SortBy.SIZE);
-                    SongSorter.sort(RuntimeData.songs, SongSorter.SortBy.SIZE, DataManager.isDescendingOrder(), sortedMap -> {
-                        RuntimeData.songs = sortedMap;
-                        songsAdapter.updateData(sortedMap);
-                        a.updateSongsQueue(RuntimeData.songs);
-                    });
-                    bs.dismiss();
-                });
+                };
+                b.firstItem.setOnClickListener(applyFilter);
+                b.secondItem.setOnClickListener(applyFilter);
+                b.thirdItem.setOnClickListener(applyFilter);
+                b.fourthItem.setOnClickListener(applyFilter);
+                b.fifthItem.setOnClickListener(applyFilter);
+                b.sixthItem.setOnClickListener(applyFilter);
+                b.seventhItem.setOnClickListener(applyFilter);
+                b.eighthItem.setOnClickListener(applyFilter);
+                b.ninthItem.setOnClickListener(applyFilter);
+                b.tenthItem.setOnClickListener(applyFilter);
                 bs.setTitle(getString(R.string.sort_by));
                 bs.show();
                 if (DataManager.isBlurOn() && XUtils.areBlursOrDynamicColorsSupported()) XUtils.animateBlur(activity.Coordinator, true, 300);
                 bs.setOnDismissListener(dialog -> {
+                    isSortSheetShowing = false;
                     if (DataManager.isBlurOn() && XUtils.areBlursOrDynamicColorsSupported()) XUtils.animateBlur(activity.Coordinator, false, 50);
                 });
             });
@@ -515,8 +691,11 @@ public class SongsListFragment extends BaseFragment implements FragmentCallback 
     }
 
     public void adjustUI() {
-        if (songsAdapter != null && CallbackInterface.service() != null) {
-            updateActiveItem(CallbackInterface.service().getCurrentPosition());
+        if (songsAdapter != null && a != null && a.getUIManager() != null) {
+            updateActiveSong(a.getUIManager().resolveActiveSongPath(-1));
+        } else if (songsAdapter != null && CallbackInterface.service() != null) {
+            Song current = CallbackInterface.service().getCurrentSong();
+            updateActiveSong(current != null ? current.path : null);
         }
     }
 
@@ -543,32 +722,40 @@ public class SongsListFragment extends BaseFragment implements FragmentCallback 
     }
 
     public void shuffle() {
-        Uri uri = Uri.parse("android.resource://" + getActivity().getPackageName() + "/" + R.drawable.placeholder);
-        String placeholderUri = uri.toString();
-        int r = new Random().nextInt((RuntimeData.songs.size()-1 - 0) + 1) + 0;
+        if (a == null || a.getController() == null || RuntimeData.songs.isEmpty()) return;
+        if (activity != null && (activity.miniPlayer.getState() == ExpressiveBottomSheet.STATE_SETTLING
+                || activity.miniPlayer.getState() == ExpressiveBottomSheet.STATE_DRAGGING)) return;
         long currentTime = System.currentTimeMillis();
         if (currentTime - lastClickTime < DEBOUNCE_MS) {
             return;
         }
         lastClickTime = currentTime;
+        int r = new Random().nextInt(RuntimeData.songs.size());
         a.setSong(r);
         if (forceUpdate) forceUpdate = false;
         updateActiveItem(r);
     }
 
     @Override
+    public void updateActiveSong(@Nullable String songPath) {
+        if (songsAdapter == null) return;
+        updateActiveItem(songsAdapter.indexOfPath(songPath));
+    }
+
+    @Override
     public void updateActiveItem(int i) {
-        if (a == null) return;
+        if (a == null || songsAdapter == null) return;
         oldPos = currentPos;
         oldSongID = currentSongID;
-        if (i != -1) currentSongID = (int) songsAdapter.getItemId(i); else currentSongID = -1;
-        currentPos = i;
+        if (i >= 0 && i < songsAdapter.getItemCount()) currentSongID = (int) songsAdapter.getItemId(i); else currentSongID = -1;
+        currentPos = (i >= 0 && i < songsAdapter.getItemCount()) ? i : -1;
         if (currentPos == oldPos || a.getController() == null || oldSongID == currentSongID) return;
         if (oldSongID != -1 && oldPos != -1) songsAdapter.notifyItemChanged(oldPos, "color");
         if (currentSongID != -1 && currentPos != -1) songsAdapter.notifyItemChanged(currentPos, "color");
     }
 
     public void updateVumeter(boolean b) {
+        if (binding == null) return;
         if (binding.songsList.findViewHolderForAdapterPosition(currentPos+1) instanceof HeaderAdapter.HeaderViewHolder) return;
         SongsListAdapter.ViewHolder v = (SongsListAdapter.ViewHolder) binding.songsList.findViewHolderForAdapterPosition(currentPos+1);
         if (v != null) {
@@ -582,45 +769,150 @@ public class SongsListFragment extends BaseFragment implements FragmentCallback 
         }
     }
 
+    private ArrayList<SongsListAdapter.ViewHolder> collectSortedSongHolders() {
+        ArrayList<SongsListAdapter.ViewHolder> holders = new ArrayList<>();
+        if (binding == null) return holders;
+        int childCount = binding.songsList.getChildCount();
+        for (int i = 0; i < childCount; i++) {
+            RecyclerView.ViewHolder vh = binding.songsList.getChildViewHolder(binding.songsList.getChildAt(i));
+            if (vh instanceof SongsListAdapter.ViewHolder) {
+                holders.add((SongsListAdapter.ViewHolder) vh);
+            }
+        }
+        holders.sort((v1, v2) -> Integer.compare(v1.getBindingAdapterPosition(), v2.getBindingAdapterPosition()));
+        return holders;
+    }
+
+    private void playRefreshRevealAnimation() {
+        if (binding == null) return;
+        pendingOrderedReveal = false;
+        PathInterpolator decel = new PathInterpolator(0.05f, 0.7f, 0.1f, 1f);
+        binding.songsList.animate().cancel();
+        binding.songsList.animate()
+                .alpha(1f)
+                .setDuration(320L)
+                .setInterpolator(decel)
+                .start();
+
+        ArrayList<SongsListAdapter.ViewHolder> holders = collectSortedSongHolders();
+        float risePx = XUtils.convertToPx(requireContext(), 14f);
+        for (int i = 0; i < holders.size(); i++) {
+            View child = holders.get(i).itemView;
+            child.animate().cancel();
+            child.setScaleX(0.94f);
+            child.setScaleY(0.94f);
+            child.setTranslationY(risePx);
+            child.setAlpha(0f);
+            child.animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .translationY(0f)
+                    .alpha(1f)
+                    .setStartDelay(Math.min(i, 10) * 18L)
+                    .setDuration(280L)
+                    .setInterpolator(decel)
+                    .start();
+        }
+    }
+
+    private void updateEmptyState(boolean isEmpty) {
+        if (binding == null) return;
+        MaterialSharedAxis msa = new MaterialSharedAxis(MaterialSharedAxis.Y, !isEmpty);
+        msa.setDuration(400);
+        TransitionManager.beginDelayedTransition(binding.coordinator, msa);
+        if (isEmpty) {
+            if (scroller != null) scroller.setForceHidden(true);
+            binding.swipeRefreshLayout.setVisibility(View.GONE);
+            binding.emptyLayout.setVisibility(View.VISIBLE);
+            binding.loadingIndicator.setVisibility(View.GONE);
+            binding.emptyPicture.setVisibility(View.VISIBLE);
+            binding.emptyTitle.setVisibility(View.VISIBLE);
+            binding.emptySubtitle.setVisibility(View.VISIBLE);
+            binding.emptyRefreshButton.setVisibility(View.VISIBLE);
+            binding.emptyRefreshButton.setOnClickListener(v -> {
+                binding.loadingIndicator.setVisibility(View.VISIBLE);
+                binding.emptyPicture.setVisibility(View.GONE);
+                binding.emptyTitle.setVisibility(View.GONE);
+                binding.emptySubtitle.setVisibility(View.GONE);
+                binding.emptyRefreshButton.setVisibility(View.GONE);
+                loadSongs();
+            });
+        } else {
+            if (scroller != null) scroller.setForceHidden(false);
+            binding.emptyLayout.setVisibility(View.GONE);
+            binding.swipeRefreshLayout.setVisibility(View.VISIBLE);
+        }
+    }
+
     private void loadSongs() {
         executor.execute(() -> {
             SongMetadataHelper.getAllSongs(getActivity(), SongLoadListener.on(list -> {
                 if (getActivity() == null) return;
                 SongSorter.sort(list, DataManager.getSongFilterType(), DataManager.isDescendingOrder(), sortedList -> {
+                    if (getActivity() == null || binding == null) return;
                     RuntimeData.songs = sortedList;
-                    a.updateSongsQueue(sortedList);
+                    if (a != null) a.updateSongsQueue(sortedList);
                     size = RuntimeData.songs.size();
-                    assert getActivity() != null;
-                    songsAdapter = new SongsListAdapter(getActivity(), RuntimeData.songs);
-                    HeaderAdapter headerAdapter = new HeaderAdapter();
-                    concatAdapter = new ConcatAdapter(headerAdapter, songsAdapter);
                     mainHandler.post(() -> {
-                        binding.songsList.setAdapter(concatAdapter);
-                        mainHandler.postDelayed(() -> binding.swipeRefreshLayout.setRefreshing(false), 1000);
-                        if (scroller != null) scroller.setForceHidden(false);
-                        binding.songsList.setItemAnimator(null);
-                        MaterialSharedAxis msa = new MaterialSharedAxis(MaterialSharedAxis.Y, true);
-                        msa.setDuration(500);
-                        if (binding.emptyLayout.getVisibility() == View.VISIBLE) TransitionManager.beginDelayedTransition(binding.coordinator, msa);
-                        binding.emptyLayout.setVisibility(View.GONE);
-                        binding.swipeRefreshLayout.setVisibility(View.VISIBLE);
-                        if (a != null) {
-                            a.dismissSplashScreen();
-                            if (a.getUIManager() != null) {
-                                a.getUIManager().updateContent(-1, true);
+                        if (binding == null || getActivity() == null) return;
+                        if (concatAdapter == null) {
+                            songsAdapter = new SongsListAdapter(getActivity(), RuntimeData.songs);
+                            headerAdapter = new HeaderAdapter();
+                            concatAdapter = new ConcatAdapter(headerAdapter, songsAdapter);
+                            binding.songsList.setItemAnimator(new ExpressiveItemAnimator(requireContext()));
+                            binding.songsList.setAdapter(concatAdapter);
+                            binding.swipeRefreshLayout.setRefreshing(false);
+                            isUserRefreshing = false;
+                            updateEmptyState(RuntimeData.songs.isEmpty());
+                            if (a != null) {
+                                a.dismissSplashScreen();
+                                if (a.getUIManager() != null) {
+                                    a.getUIManager().updateContent(-1, true);
+                                }
+                                adjustUI();
                             }
+                        } else {
+                            long elapsed = SystemClock.uptimeMillis() - refreshStartTime;
+                            long remaining = isUserRefreshing ? Math.max(0L, 600L - elapsed) : 0L;
+                            mainHandler.postDelayed(() -> {
+                                if (binding == null || !isAdded()) return;
+                                isUserRefreshing = false;
+                                binding.swipeRefreshLayout.setRefreshing(false);
+                                if (headerAdapter != null) {
+                                    headerAdapter.notifyItemChanged(0, "count");
+                                }
+                                if (songsAdapter != null) {
+                                    songsAdapter.updateData(RuntimeData.songs);
+                                }
+                                updateEmptyState(RuntimeData.songs.isEmpty());
+                                if (!RuntimeData.songs.isEmpty()) {
+                                    playRefreshRevealAnimation();
+                                }
+                            }, remaining);
                         }
                     });
                 });
             }, e -> {
                 Log.e("SongsListFragment", "Failed to load songs", e);
-                if (a != null) a.dismissSplashScreen();
+                mainHandler.post(() -> {
+                    if (binding != null) {
+                        isUserRefreshing = false;
+                        binding.swipeRefreshLayout.setRefreshing(false);
+                        if (RuntimeData.songs.isEmpty()) {
+                            updateEmptyState(true);
+                        } else {
+                            binding.songsList.animate().alpha(1f).setDuration(200L).start();
+                        }
+                    }
+                    if (a != null) a.dismissSplashScreen();
+                });
             }));
         });
     }
 
     @Override
     public void freeze(boolean b) {
+        if (binding == null) return;
         binding.blockingOverlay.setClickable(b);
     }
 }

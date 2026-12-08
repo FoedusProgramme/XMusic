@@ -51,6 +51,7 @@ public class LyricsCustomizeFragment extends BasePrefsFragment {
         settings.add(new SettingsItem(SettingsItem.TYPE_SWITCH, "lyrics_anticipation", "Enable lyrics anticipation", "Lyrics will always go to next line before it's sung", null));
         settings.add(new SettingsItem(SettingsItem.TYPE_SWITCH, "lyrics_elastic_scroll", "Enable Staggered Scrolling", "Make the lyrics lines scroll in a delayed way for better immersion", null));
         settings.add(new SettingsItem(SettingsItem.TYPE_SWITCH, "lyrics_elastic_manual_scroll", "Staggered manual scrolling", "Apply the staggered scroll effect to user manual scrolling, might feel weird", null));
+        settings.add(new SettingsItem(SettingsItem.TYPE_NAV, "lyrics_offset", "Active lyrics offset", "Customize where should the topmost active lyrics line should show proportionally to the screen height", null));
         settings.add(new SettingsItem(SettingsItem.TYPE_HEADER, "h4", "Extra", "", null));
         settings.add(new SettingsItem(SettingsItem.TYPE_SWITCH, "lyrics_keep_screen_awake", "Keep screen awake", "If enabled, the screen will not turn off while lyrics are visible", null));
 
@@ -65,15 +66,10 @@ public class LyricsCustomizeFragment extends BasePrefsFragment {
     @Override
     protected void onItemSelected(SettingsItem item) {
         switch (item.id) {
-            case "font_size" -> {
-                showFontSizeDialog();
-            }
-            case "font_weight" -> {
-                showFontWeightDialog();
-            }
-            default -> {
-                XUtils.showMessage(getActivity(), "Feature to be added soon");
-            }
+            case "font_size" -> showFontSizeDialog();
+            case "font_weight" -> showFontWeightDialog();
+            case "lyrics_offset" -> showLyricsOffsetDialog();
+            default -> XUtils.showMessage(getActivity(), "Feature to be added soon");
         }
     }
 
@@ -95,34 +91,14 @@ public class LyricsCustomizeFragment extends BasePrefsFragment {
         slider.setValue((float) DataManager.getLyricsWeight());
         slider.setStepSize(50f);
         slider.setLabelBehavior(LabelFormatter.LABEL_FLOATING);
+        slider.setLabelFormatter(value -> String.valueOf(Math.round(value)));
 
         container.addView(slider, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
         ));
 
-        RelativeLayout labelsLayout = new RelativeLayout(context);
-        labelsLayout.setPadding(trackPadding, 0, trackPadding, 0);
-
-        MaterialTextView minLabel = new MaterialTextView(context);
-        minLabel.setText(String.valueOf((int) slider.getValueFrom()));
-        minLabel.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall);
-        RelativeLayout.LayoutParams minParams = new RelativeLayout.LayoutParams(
-                RelativeLayout.LayoutParams.WRAP_CONTENT,
-                RelativeLayout.LayoutParams.WRAP_CONTENT
-        );
-        minParams.addRule(RelativeLayout.ALIGN_PARENT_START);
-        labelsLayout.addView(minLabel, minParams);
-
-        MaterialTextView maxLabel = new MaterialTextView(context);
-        maxLabel.setText(String.valueOf((int) slider.getValueTo()));
-        maxLabel.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall);
-        RelativeLayout.LayoutParams maxParams = new RelativeLayout.LayoutParams(
-                RelativeLayout.LayoutParams.WRAP_CONTENT,
-                RelativeLayout.LayoutParams.WRAP_CONTENT
-        );
-        maxParams.addRule(RelativeLayout.ALIGN_PARENT_END);
-        labelsLayout.addView(maxLabel, maxParams);
+        RelativeLayout labelsLayout = createLabelsLayout(context, trackPadding, String.valueOf((int) slider.getValueFrom()), String.valueOf((int) slider.getValueTo()));
 
         container.addView(labelsLayout, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -161,34 +137,14 @@ public class LyricsCustomizeFragment extends BasePrefsFragment {
         slider.setValue((float) DataManager.getLyricsSize());
         slider.setStepSize(2f);
         slider.setLabelBehavior(LabelFormatter.LABEL_FLOATING);
+        slider.setLabelFormatter(value -> Math.round(value) + "sp");
 
         container.addView(slider, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
         ));
 
-        RelativeLayout labelsLayout = new RelativeLayout(context);
-        labelsLayout.setPadding(trackPadding, 0, trackPadding, 0);
-
-        MaterialTextView minLabel = new MaterialTextView(context);
-        minLabel.setText(slider.getValueFrom() + "sp");
-        minLabel.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall);
-        RelativeLayout.LayoutParams minParams = new RelativeLayout.LayoutParams(
-                RelativeLayout.LayoutParams.WRAP_CONTENT,
-                RelativeLayout.LayoutParams.WRAP_CONTENT
-        );
-        minParams.addRule(RelativeLayout.ALIGN_PARENT_START);
-        labelsLayout.addView(minLabel, minParams);
-
-        MaterialTextView maxLabel = new MaterialTextView(context);
-        maxLabel.setText(slider.getValueTo() + "sp");
-        maxLabel.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall);
-        RelativeLayout.LayoutParams maxParams = new RelativeLayout.LayoutParams(
-                RelativeLayout.LayoutParams.WRAP_CONTENT,
-                RelativeLayout.LayoutParams.WRAP_CONTENT
-        );
-        maxParams.addRule(RelativeLayout.ALIGN_PARENT_END);
-        labelsLayout.addView(maxLabel, maxParams);
+        RelativeLayout labelsLayout = createLabelsLayout(context, trackPadding, Math.round(slider.getValueFrom()) + "sp", Math.round(slider.getValueTo()) + "sp");
 
         container.addView(labelsLayout, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -208,6 +164,80 @@ public class LyricsCustomizeFragment extends BasePrefsFragment {
                 .show();
     }
 
+    @NonNull
+    private static RelativeLayout createLabelsLayout(@NonNull Context context, int trackPadding, String slider, String slider1) {
+        RelativeLayout labelsLayout = new RelativeLayout(context);
+        labelsLayout.setPadding(trackPadding, 0, trackPadding, 0);
+
+        MaterialTextView minLabel = new MaterialTextView(context);
+        minLabel.setText(slider);
+        minLabel.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall);
+        minLabel.setTextColor(com.xapps.media.xmusic.utils.MaterialColorUtils.colorOutline);
+        RelativeLayout.LayoutParams minParams = new RelativeLayout.LayoutParams(
+                RelativeLayout.LayoutParams.WRAP_CONTENT,
+                RelativeLayout.LayoutParams.WRAP_CONTENT
+        );
+        minParams.addRule(RelativeLayout.ALIGN_PARENT_START);
+        labelsLayout.addView(minLabel, minParams);
+
+        MaterialTextView maxLabel = new MaterialTextView(context);
+        maxLabel.setText(slider1);
+        maxLabel.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall);
+        maxLabel.setTextColor(com.xapps.media.xmusic.utils.MaterialColorUtils.colorOutline);
+        RelativeLayout.LayoutParams maxParams = new RelativeLayout.LayoutParams(
+                RelativeLayout.LayoutParams.WRAP_CONTENT,
+                RelativeLayout.LayoutParams.WRAP_CONTENT
+        );
+        maxParams.addRule(RelativeLayout.ALIGN_PARENT_END);
+        labelsLayout.addView(maxLabel, maxParams);
+        return labelsLayout;
+    }
+
+    private void showLyricsOffsetDialog() {
+        Context context = requireContext();
+        float density = context.getResources().getDisplayMetrics().density;
+        int paddingH = (int) (12 * density);
+        int paddingT = (int) (16 * density);
+        int paddingB = (int) (8 * density);
+        int trackPadding = (int) (12 * density);
+
+        LinearLayout container = new LinearLayout(context);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setPadding(paddingH, paddingT, paddingH, paddingB);
+
+        Slider slider = new Slider(context);
+        slider.setValueFrom(0f);
+        slider.setValueTo(1f);
+        slider.setValue(DataManager.getLyricsOffset());
+        slider.setStepSize(0.01f);
+        slider.setLabelBehavior(LabelFormatter.LABEL_FLOATING);
+        slider.setLabelFormatter(value -> Math.round(value * 100) + "%");
+
+        container.addView(slider, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+        ));
+
+        RelativeLayout labelsLayout = createLabelsLayout(context, trackPadding, "0%", "100%");
+
+        container.addView(labelsLayout, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+        ));
+
+        assert getActivity() != null;
+        new MaterialAlertDialogBuilder(getActivity())
+                .setTitle("Adjust lyrics offset")
+                .setView(container)
+                .setPositiveButton("Save", (dialog, which) -> {
+                    float finalValue = slider.getValue();
+                    DataManager.setLyricsOffset(finalValue);
+                    activity.updateLyrics();
+                })
+                .setNegativeButton("Cancel", (dialog, which) -> dialog.dismiss())
+                .show();
+    }
+
     @Override
     protected void onSwitchChanged(SettingsItem item, boolean value) {
         switch (item.id) {
@@ -215,9 +245,7 @@ public class LyricsCustomizeFragment extends BasePrefsFragment {
                 super.onSwitchChanged(item, value);
                 activity.updateLyrics();
             }
-            default -> {
-                XUtils.showMessage(getActivity(), "Feature to be added soon");
-            }
+            default -> XUtils.showMessage(getActivity(), "Feature to be added soon");
         }
     }
 }

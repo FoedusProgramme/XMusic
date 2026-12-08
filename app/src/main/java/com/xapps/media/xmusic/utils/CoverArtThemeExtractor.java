@@ -16,12 +16,6 @@ import java.util.concurrent.Executors;
 
 public class CoverArtThemeExtractor {
 
-    public static volatile Map<String, Integer> lightColors;
-    public static volatile Map<String, Integer> darkColors;
-
-    public static volatile Map<String, Integer> oldLightColors;
-    public static volatile Map<String, Integer> oldDarkColors;
-
     private static final ExecutorService executor =
             Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors());
 
@@ -29,9 +23,13 @@ public class CoverArtThemeExtractor {
 
     public interface ResultCallback {
         void onResult(
-                Map<String, Integer> lightColors,
-                Map<String, Integer> darkColors
+                Scheme lightColors,
+                Scheme darkColors
         );
+    }
+
+    public static void resetHash() {
+        lastBitmapHash = Long.MIN_VALUE;
     }
 
     public static void generateFromBitmap(Bitmap bitmap, ResultCallback callback) {
@@ -41,7 +39,10 @@ public class CoverArtThemeExtractor {
             try {
                 long hash = hashBitmap(bitmap);
 
-                if (hash == lastBitmapHash && lightColors != null && darkColors != null) {
+                if (hash == lastBitmapHash && RuntimeData.hasCoverColors) {
+                    if (callback != null) {
+                        callback.onResult(RuntimeData.lightColors, RuntimeData.darkColors);
+                    }
                     return;
                 }
 
@@ -62,33 +63,32 @@ public class CoverArtThemeExtractor {
                 int seedColor = ranked.isEmpty() ? 0xFF6750A4 : ranked.get(0);
                 @SuppressLint("RestrictedApi") Hct seed = Hct.fromInt(seedColor);
 
-                Map<String, Integer> newLight =
-                        generateMaterialTones(seed, false);
-                Map<String, Integer> newDark =
-                        generateMaterialTones(seed, true);
+                Scheme newLight = generateMaterialTones(seed, false);
+                Scheme newDark = generateMaterialTones(seed, true);
 
-                if (lightColors == null || darkColors == null) {
-                    oldLightColors = new HashMap<>(newLight);
-                    oldDarkColors = new HashMap<>(newDark);
+                if (!RuntimeData.hasCoverColors) {
+                    RuntimeData.oldLightColors = newLight;
+                    RuntimeData.oldDarkColors = newDark;
                 } else {
-                    oldLightColors = new HashMap<>(lightColors);
-                    oldDarkColors = new HashMap<>(darkColors);
+                    RuntimeData.oldLightColors = RuntimeData.lightColors;
+                    RuntimeData.oldDarkColors = RuntimeData.darkColors;
                 }
 
-                lightColors = newLight;
-                darkColors = newDark;
+                RuntimeData.lightColors = newLight;
+                RuntimeData.darkColors = newDark;
+                RuntimeData.hasCoverColors = true;
 
                 lastBitmapHash = hash;
 
                 if (callback != null) {
-                    callback.onResult(lightColors, darkColors);
+                    callback.onResult(RuntimeData.lightColors, RuntimeData.darkColors);
                 }
 
             } catch (Exception e) {
                 if (callback != null) {
                     callback.onResult(
-                            oldLightColors != null ? oldLightColors : new HashMap<>(),
-                            oldDarkColors != null ? oldDarkColors : new HashMap<>()
+                            RuntimeData.oldLightColors != null ? RuntimeData.oldLightColors : new Scheme(),
+                            RuntimeData.oldDarkColors != null ? RuntimeData.oldDarkColors : new Scheme()
                     );
                 }
             }
@@ -97,31 +97,33 @@ public class CoverArtThemeExtractor {
 
     public static void generateFromColor(int color, ResultCallback callback) {
 
-        if (color == lastBitmapHash && lightColors != null && darkColors != null) {
+        if (color == lastBitmapHash && RuntimeData.hasCoverColors) {
+            if (callback != null) {
+                callback.onResult(RuntimeData.lightColors, RuntimeData.darkColors);
+            }
             return;
         }
         @SuppressLint("RestrictedApi") Hct seed = Hct.fromInt(color);
 
-        Map<String, Integer> newLight =
-                generateMaterialTones(seed, false);
-        Map<String, Integer> newDark =
-                generateMaterialTones(seed, true);
+        Scheme newLight = generateMaterialTones(seed, false);
+        Scheme newDark = generateMaterialTones(seed, true);
 
-        if (lightColors == null || darkColors == null) {
-            oldLightColors = new HashMap<>(newLight);
-            oldDarkColors = new HashMap<>(newDark);
+        if (!RuntimeData.hasCoverColors) {
+            RuntimeData.oldLightColors = newLight;
+            RuntimeData.oldDarkColors = newDark;
         } else {
-            oldLightColors = new HashMap<>(lightColors);
-            oldDarkColors = new HashMap<>(darkColors);
+            RuntimeData.oldLightColors = RuntimeData.lightColors;
+            RuntimeData.oldDarkColors = RuntimeData.darkColors;
         }
 
-        lightColors = newLight;
-        darkColors = newDark;
+        RuntimeData.lightColors = newLight;
+        RuntimeData.darkColors = newDark;
+        RuntimeData.hasCoverColors = true;
 
         lastBitmapHash = color;
 
         if (callback != null) {
-            callback.onResult(lightColors, darkColors);
+            callback.onResult(RuntimeData.lightColors, RuntimeData.darkColors);
         }
     }
 
@@ -142,31 +144,29 @@ public class CoverArtThemeExtractor {
     }
 
     @SuppressLint("RestrictedApi")
-    private static Map<String, Integer> generateMaterialTones(Hct hct, boolean isDark) {
-        Map<String, Integer> tones = new HashMap<>();
-
-        @SuppressLint("RestrictedApi") double hue = hct.getHue() % 360;
-        @SuppressLint("RestrictedApi") double chroma = hct.getChroma();
+    private static Scheme generateMaterialTones(Hct hct, boolean isDark) {
+        double hue = hct.getHue() % 360;
+        double chroma = hct.getChroma();
         boolean lowChroma = chroma < 10;
 
-        tones.put("primary", Hct.from(hue, lowChroma ? chroma : 40, isDark ? 80 : 30).toInt());
-        tones.put("onPrimary", Hct.from(hue, lowChroma ? chroma : 40, isDark ? 20 : 80).toInt());
-        tones.put("onPrimaryDark", Hct.from(hue, lowChroma ? chroma : 40, isDark ? 10 : 90).toInt());
+        Scheme scheme = new Scheme();
+        scheme.colorPrimary = Hct.from(hue, lowChroma ? chroma : 40, isDark ? 80 : 30).toInt();
+        scheme.colorOnPrimary = Hct.from(hue, lowChroma ? chroma : 40, isDark ? 20 : 80).toInt();
+        scheme.colorOnPrimaryDark = Hct.from(hue, lowChroma ? chroma : 40, isDark ? 10 : 90).toInt();
 
-        tones.put("tertiary", Hct.from((hue + 25) % 360, lowChroma ? chroma : 40, isDark ? 80 : 40).toInt());
-        tones.put("onTertiary", Hct.from((hue + 25) % 360, lowChroma ? chroma : 40, isDark ? 20 : 80).toInt());
+        scheme.colorTertiary = Hct.from((hue + 25) % 360, lowChroma ? chroma : 40, isDark ? 80 : 40).toInt();
+        scheme.colorOnTertiary = Hct.from((hue + 25) % 360, lowChroma ? chroma : 40, isDark ? 20 : 80).toInt();
 
-        tones.put("primaryContainer", Hct.from(hue, chroma, isDark ? 30 : 90).toInt());
-        tones.put("onPrimaryContainer", Hct.from(hue, chroma, isDark ? 90 : 10).toInt());
+        scheme.colorPrimaryContainer = Hct.from(hue, chroma, isDark ? 30 : 90).toInt();
+        scheme.colorOnPrimaryContainer = Hct.from(hue, chroma, isDark ? 90 : 10).toInt();
 
-        tones.put("surface", Hct.from(hue, lowChroma ? chroma : 25, isDark ? 7 : 92).toInt());
-        tones.put("onSurface", Hct.from(hue, lowChroma ? chroma : 30, isDark ? 90 : 10).toInt());
+        scheme.colorSurface = Hct.from(hue, lowChroma ? chroma : 25, isDark ? 7 : 92).toInt();
+        scheme.colorOnSurface = Hct.from(hue, lowChroma ? chroma : 30, isDark ? 90 : 10).toInt();
 
-        tones.put("surfaceContainer", Hct.from(hue, lowChroma ? chroma : 25, isDark ? 15 : 88).toInt());
-        tones.put("onSurfaceContainer", Hct.from(hue, lowChroma ? chroma : 30, isDark ? 70 : 10).toInt());
+        scheme.colorSurfaceContainer = Hct.from(hue, lowChroma ? chroma : 25, isDark ? 15 : 88).toInt();
+        scheme.colorOnSurfaceContainer = Hct.from(hue, lowChroma ? chroma : 30, isDark ? 70 : 10).toInt();
 
-        tones.put("outline", Hct.from(hue, lowChroma ? chroma : 25, isDark ? 60 : 70).toInt());
-
-        return tones;
+        scheme.colorOutline = Hct.from(hue, lowChroma ? chroma : 25, isDark ? 60 : 70).toInt();
+        return scheme;
     }
 }
