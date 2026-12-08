@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout
-    xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/popup_root"
     android:layout_width="match_parent"
@@ -10,10 +9,10 @@
 
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/popup_card"
-        android:layout_width="230dp"
+        android:layout_width="216dp"
         android:layout_height="wrap_content"
-        app:cardBackgroundColor="?colorSurfaceContainerHighest"
-        app:cardCornerRadius="24dp"
+        app:cardBackgroundColor="?colorSurfaceContainerHigh"
+        app:cardCornerRadius="20dp"
         app:cardElevation="6dp"
         app:strokeWidth="0dp">
 
@@ -26,51 +25,49 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:paddingHorizontal="12dp"
-                android:paddingTop="12dp"
-                android:paddingBottom="16dp"
-                android:text="@string/sort_by"
                 android:fontFamily="@font/google_sans_flex"
                 android:gravity="start|center_vertical"
-                android:textSize="14sp"
-                android:textStyle="bold"
-                android:textColor="?colorPrimary" />
+                android:paddingHorizontal="14dp"
+                android:paddingTop="6dp"
+                android:paddingBottom="8dp"
+                android:text="@string/sort_by"
+                android:textColor="?colorOnSurfaceVariant"
+                android:textSize="12sp"
+                android:textStyle="bold" />
 
             <com.xapps.media.xmusic.ui.widget.CheckableLinearLayout
                 android:id="@+id/card_sort_alpha"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="4dp"
-                android:background="@drawable/rv_ripple_top"
+                android:background="@drawable/sort_menu_item_bg"
                 android:clickable="true"
                 android:focusable="true"
-                android:orientation="horizontal"
                 android:gravity="center_vertical"
                 android:minHeight="48dp"
-                android:paddingStart="16dp"
-                android:paddingEnd="12dp"
+                android:orientation="horizontal"
+                android:paddingHorizontal="14dp"
                 android:paddingVertical="10dp">
+
+                <ImageView
+                    android:id="@+id/check_sort_alpha"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:layout_marginEnd="10dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_check"
+                    android:visibility="gone"
+                    app:tint="?colorOnPrimaryContainer" />
 
                 <TextView
                     android:id="@+id/text_sort_alpha"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="@string/sort_artist_alpha"
                     android:fontFamily="@font/google_sans_flex"
-                    android:textSize="14sp"
-                    android:textStyle="bold"
-                    android:textColor="?colorOnSurface" />
-
-                <com.google.android.material.radiobutton.MaterialRadioButton
-                    android:id="@+id/radio_sort_alpha"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:minWidth="0dp"
-                    android:minHeight="0dp"
-                    android:buttonTint="?colorPrimary"
-                    android:clickable="false"
-                    android:focusable="false" />
+                    android:text="@string/sort_artist_alpha"
+                    android:textColor="?colorOnSurface"
+                    android:textSize="15sp" />
 
             </com.xapps.media.xmusic.ui.widget.CheckableLinearLayout>
 
@@ -78,36 +75,34 @@
                 android:id="@+id/card_sort_count"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@drawable/rv_ripple_bottom"
+                android:background="@drawable/sort_menu_item_bg"
                 android:clickable="true"
                 android:focusable="true"
-                android:orientation="horizontal"
                 android:gravity="center_vertical"
                 android:minHeight="48dp"
-                android:paddingStart="16dp"
-                android:paddingEnd="12dp"
+                android:orientation="horizontal"
+                android:paddingHorizontal="14dp"
                 android:paddingVertical="10dp">
+
+                <ImageView
+                    android:id="@+id/check_sort_count"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:layout_marginEnd="10dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_check"
+                    android:visibility="gone"
+                    app:tint="?colorOnPrimaryContainer" />
 
                 <TextView
                     android:id="@+id/text_sort_count"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="@string/sort_artist_count"
                     android:fontFamily="@font/google_sans_flex"
-                    android:textSize="14sp"
-                    android:textStyle="bold"
-                    android:textColor="?colorOnSurface" />
-
-                <com.google.android.material.radiobutton.MaterialRadioButton
-                    android:id="@+id/radio_sort_count"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:minWidth="0dp"
-                    android:minHeight="0dp"
-                    android:buttonTint="?colorPrimary"
-                    android:clickable="false"
-                    android:focusable="false" />
+                    android:text="@string/sort_artist_count"
+                    android:textColor="?colorOnSurface"
+                    android:textSize="15sp" />
 
             </com.xapps.media.xmusic.ui.widget.CheckableLinearLayout>
 

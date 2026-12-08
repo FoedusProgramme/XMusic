@@ -1,80 +1,170 @@
 package com.xapps.media.xmusic.fragment.main;
 
-import com.xapps.media.xmusic.fastscroll.*;
-import com.xapps.media.xmusic.fragment.base.*;
-import com.xapps.media.xmusic.fragment.settings.*;
-import com.xapps.media.xmusic.fragment.info.*;
-import com.xapps.media.xmusic.ui.widget.*;
-import com.xapps.media.xmusic.ui.lyrics.*;
-import com.xapps.media.xmusic.ui.scroll.*;
-import com.xapps.media.xmusic.ui.behavior.*;
-import com.xapps.media.xmusic.lyrics.*;
-import com.xapps.media.xmusic.callback.*;
-import com.xapps.media.xmusic.models.*;
+import com.xapps.media.xmusic.callback.CallbackInterface;
 
 import android.annotation.SuppressLint;
-import android.content.*;
-import android.graphics.*;
-import android.graphics.drawable.*;
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.Rect;
+import android.graphics.Typeface;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.TransitionDrawable;
 import android.net.Uri;
-import android.os.*;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
-import android.view.*;
+import android.view.Gravity;
+import android.view.LayoutInflater;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.view.animation.OvershootInterpolator;
+import android.view.animation.PathInterpolator;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.PopupWindow;
 import android.widget.TextView;
 import android.window.BackEvent;
 import android.window.OnBackAnimationCallback;
 import android.window.OnBackInvokedDispatcher;
+
 import androidx.activity.BackEventCompat;
 import androidx.activity.OnBackPressedCallback;
-import androidx.annotation.*;
-import androidx.core.content.*;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
+import androidx.core.view.ViewCompat;
 import androidx.core.view.ViewKt;
-import androidx.dynamicanimation.animation.DynamicAnimation;
-import androidx.dynamicanimation.animation.SpringAnimation;
-import androidx.dynamicanimation.animation.SpringForce;
 import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentManager;
 import androidx.recyclerview.widget.ConcatAdapter;
-import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
+import androidx.recyclerview.widget.StaggeredGridLayoutManager;
+import androidx.transition.ChangeBounds;
+import androidx.transition.Fade;
 import androidx.transition.TransitionManager;
+import androidx.transition.TransitionSet;
+
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions;
+import com.bumptech.glide.request.transition.DrawableCrossFadeFactory;
 import com.google.android.material.button.MaterialButton;
-import com.google.android.material.button.MaterialSplitButton;
 import com.google.android.material.transition.MaterialSharedAxis;
 import com.xapps.media.xmusic.R;
 import com.xapps.media.xmusic.activity.RootActivity;
-import com.xapps.media.xmusic.callback.FragmentCallback;
 import com.xapps.media.xmusic.callback.ArtistLoadListener;
+import com.xapps.media.xmusic.callback.FragmentCallback;
 import com.xapps.media.xmusic.data.DataManager;
 import com.xapps.media.xmusic.data.RuntimeData;
-import com.xapps.media.xmusic.databinding.*;
-import com.xapps.media.xmusic.helper.SongMetadataHelper;
+import com.xapps.media.xmusic.databinding.ActivityRootBinding;
+import com.xapps.media.xmusic.databinding.ArtistCardItemBinding;
+import com.xapps.media.xmusic.databinding.FragmentArtistsBinding;
+import com.xapps.media.xmusic.databinding.LayoutArtistSortPopupBinding;
+import com.xapps.media.xmusic.fragment.base.BaseFragment;
 import com.xapps.media.xmusic.helper.ArtistSorter;
+import com.xapps.media.xmusic.helper.DetailsMorphController;
+import com.xapps.media.xmusic.helper.SongMetadataHelper;
 import com.xapps.media.xmusic.models.Artist;
-import com.xapps.media.xmusic.utils.*;
-import java.util.*;
+import com.xapps.media.xmusic.models.Song;
+import com.xapps.media.xmusic.ui.scroll.ExpressiveItemAnimator;
+import com.xapps.media.xmusic.ui.widget.ExpressiveBottomSheet;
+import com.xapps.media.xmusic.utils.MaterialColorUtils;
+import com.xapps.media.xmusic.utils.XUtils;
+
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Random;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+
 import kotlin.Unit;
 
 public class ArtistsFragment extends BaseFragment implements FragmentCallback {
 
+    private static final int[] STAGGERED_HEIGHTS_DP = {196, 248, 278, 214, 260};
+
     public FragmentArtistsBinding binding;
     public final Fragment f = this;
-    public int imageSize, size, statusBarHeight;
+    public int size, statusBarHeight;
+    private final DrawableCrossFadeFactory crossFadeFactory =
+            new DrawableCrossFadeFactory.Builder().setCrossFadeEnabled(true).build();
     private ActivityRootBinding activity;
     private RootActivity a;
     private ArtistsListAdapter artistsAdapter;
+    private HeaderAdapter headerAdapter;
     private final ExecutorService executor = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors());
     private Handler mainHandler;
-    private Drawable placeholder;
     private ConcatAdapter concatAdapter;
-    private FastScroller scroller;
+    private volatile Map<String, Uri> artistCoverMap = new HashMap<>();
+    private volatile Map<String, ArrayList<Song>> artistSongsMap = new HashMap<>();
+    private boolean decorationAdded = false;
+    private boolean isUserRefreshing = false;
+    private boolean isSortingInProgress = false;
+    private boolean isSortPopupShowing = false;
+    private long refreshStartTime = 0L;
+    private long lastPlaybackClickTime = 0L;
+    private int sortGeneration = 0;
+
+    @Nullable
+    private DetailsMorphController morphController;
+
+    private final OnBackPressedCallback backCallback = new OnBackPressedCallback(false) {
+        @Override
+        public void handleOnBackStarted(@NonNull BackEventCompat backEvent) {
+            if (morphController != null) {
+                morphController.onBackStarted();
+            }
+        }
+
+        @Override
+        public void handleOnBackProgressed(@NonNull BackEventCompat backEvent) {
+            if (morphController != null) {
+                morphController.onBackProgressed(backEvent.getProgress(), backEvent.getSwipeEdge());
+            }
+        }
+
+        @Override
+        public void handleOnBackPressed() {
+            closeFragment();
+        }
+
+        @Override
+        public void handleOnBackCancelled() {
+            if (morphController != null) {
+                morphController.onBackCancelled();
+            }
+        }
+    };
+
+    private final ExpressiveBottomSheet.SliderCallback miniPlayerCallback = new ExpressiveBottomSheet.SliderCallback() {
+        @Override
+        public void onStateChanged(int state) {
+            if (morphController != null && morphController.isOpen() && !morphController.isClosing()) {
+                backCallback.setEnabled(state != ExpressiveBottomSheet.STATE_EXPANDED
+                        && state != ExpressiveBottomSheet.STATE_DRAGGING);
+            }
+        }
+
+        @Override
+        public void onSlide(float slideOffset) {
+        }
+
+        @Override
+        public void onSwipe(boolean toRight) {
+        }
+    };
 
     @NonNull
     @Override
@@ -87,21 +177,80 @@ public class ArtistsFragment extends BaseFragment implements FragmentCallback {
         return binding.getRoot();
     }
 
+    @Override
+    public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
+        super.onViewCreated(view, savedInstanceState);
+        CallbackInterface.setArtistsFragCallback(this);
+        requireActivity().getOnBackPressedDispatcher().addCallback(getViewLifecycleOwner(), backCallback);
+        if (activity != null) {
+            activity.miniPlayer.addSliderCallback(miniPlayerCallback);
+        }
+        String pending = a != null ? a.consumePendingOpenArtistName() : null;
+        if (pending != null && binding != null) {
+            binding.getRoot().post(() -> openArtistByName(pending));
+        }
+    }
+
     private void initializeLogic() {
         loadArtists();
         assert getActivity() != null;
         statusBarHeight = XUtils.getStatusBarHeight(getActivity());
         activity = a.getBinding();
-        placeholder = ContextCompat.getDrawable(getActivity(), R.drawable.artist_placeholder);
-        imageSize = XUtils.convertToPx(getActivity(), 60f);
+        morphController = new DetailsMorphController(
+                activity.detailsHost,
+                activity.detailsDimScrim,
+                activity.detailsMorphBounds,
+                activity.detailsCard
+        );
+        morphController.setClipBoundaryView(activity.rootCard);
+
+        StaggeredGridLayoutManager layoutManager = new StaggeredGridLayoutManager(2, StaggeredGridLayoutManager.VERTICAL);
+        layoutManager.setGapStrategy(StaggeredGridLayoutManager.GAP_HANDLING_NONE);
+        binding.artistsList.setLayoutManager(layoutManager);
+
         ViewKt.doOnLayout(activity.bottomNavigation, v -> {
-            if (getActivity() == null) return Unit.INSTANCE;
+            if (getActivity() == null || binding == null || activity == null) return Unit.INSTANCE;
             int lastSpacing = activity.bottomNavigation.getHeight() * 2;
-            binding.artistsList.addItemDecoration(new BottomSpacingDecoration(lastSpacing));
+            binding.artistsList.setPadding(0, 0, 0, lastSpacing);
+            if (!decorationAdded) {
+                binding.artistsList.addItemDecoration(new StaggeredSpacingDecoration());
+                decorationAdded = true;
+            }
             return Unit.INSTANCE;
         });
+    }
 
-        binding.artistsList.setLayoutManager(new LinearLayoutManager(getContext()));
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (artistCoverMap.isEmpty() && !RuntimeData.songs.isEmpty()) {
+            rebuildArtistCoverMap();
+            if (artistsAdapter != null) artistsAdapter.notifyItemRangeChanged(0, artistsAdapter.getItemCount());
+        }
+        String pending = a != null ? a.consumePendingOpenArtistName() : null;
+        if (pending != null && binding != null) {
+            binding.getRoot().post(() -> openArtistByName(pending));
+        }
+    }
+
+    @Override
+    public void onDestroyView() {
+        CallbackInterface.clearArtistsFragCallback(this);
+        super.onDestroyView();
+        dismissDetailsImmediately();
+        if (activity != null) {
+            activity.miniPlayer.removeSliderCallback(miniPlayerCallback);
+            activity.viewpager.setUserInputEnabled(true);
+        }
+        morphController = null;
+        decorationAdded = false;
+        isUserRefreshing = false;
+        isSortingInProgress = false;
+        isSortPopupShowing = false;
+        concatAdapter = null;
+        artistsAdapter = null;
+        headerAdapter = null;
+        binding = null;
     }
 
     @Override
@@ -112,89 +261,308 @@ public class ArtistsFragment extends BaseFragment implements FragmentCallback {
         a = null;
     }
 
+    private boolean isSortOrRefreshBlocked() {
+        if (binding == null) return true;
+        if (isSortingInProgress || isUserRefreshing || binding.swipeRefreshLayout.isRefreshing()) {
+            return true;
+        }
+        RecyclerView.ItemAnimator animator = binding.artistsList.getItemAnimator();
+        return animator != null && animator.isRunning();
+    }
+
     public void setUpListeners() {
         binding.swipeRefreshLayout.setOnRefreshListener(() -> {
-            if (scroller != null) scroller.setForceHidden(true);
+            isUserRefreshing = true;
+            refreshStartTime = SystemClock.uptimeMillis();
+            binding.artistsList.animate()
+                    .alpha(0.55f)
+                    .setDuration(200L)
+                    .setInterpolator(new PathInterpolator(0.3f, 0f, 0.8f, 0.15f))
+                    .start();
             SongMetadataHelper.clearCachedList();
             loadArtists();
         });
     }
 
+    private void rebuildArtistCoverMap() {
+        HashMap<String, Uri> newCoverMap = new HashMap<>();
+        HashMap<String, ArrayList<Song>> newSongsMap = new HashMap<>();
+        for (Song s : RuntimeData.songs) {
+            if (s.artist != null) {
+                ArrayList<Song> list = newSongsMap.get(s.artist);
+                if (list == null) {
+                    list = new ArrayList<>();
+                    newSongsMap.put(s.artist, list);
+                }
+                list.add(s);
+                if (!newCoverMap.containsKey(s.artist)) {
+                    Uri art = s.getArtworkUri();
+                    if (art != null) {
+                        newCoverMap.put(s.artist, art);
+                    }
+                }
+            }
+        }
+        artistCoverMap = newCoverMap;
+        artistSongsMap = newSongsMap;
+    }
+
+    @Nullable
+    private Uri getArtistCoverUri(@Nullable Artist artist) {
+        if (artist == null || artist.name == null) return null;
+        if (artistCoverMap.isEmpty() && !RuntimeData.songs.isEmpty()) {
+            rebuildArtistCoverMap();
+        }
+        return artistCoverMap.get(artist.name);
+    }
+
+    private String formatArtistSubtitle(@NonNull Artist artist) {
+        String trackStr = artist.numberOfTracks + " " + (artist.numberOfTracks == 1 ? "Track" : "Tracks");
+        String albumStr = artist.numberOfAlbums + " " + (artist.numberOfAlbums == 1 ? "Album" : "Albums");
+        return trackStr + " • " + albumStr;
+    }
+
+    @Nullable
+    private Drawable cloneDrawableSafely(@Nullable Drawable source) {
+        if (source == null) return null;
+        if (source instanceof TransitionDrawable) {
+            TransitionDrawable td = (TransitionDrawable) source;
+            if (td.getNumberOfLayers() > 0) {
+                source = td.getDrawable(td.getNumberOfLayers() - 1);
+            }
+        }
+        if (source instanceof BitmapDrawable) {
+            Bitmap bmp = ((BitmapDrawable) source).getBitmap();
+            if (bmp != null && !bmp.isRecycled()) {
+                return new BitmapDrawable(getResources(), bmp);
+            }
+        }
+        Drawable.ConstantState state = source.getConstantState();
+        return state != null ? state.newDrawable(getResources()).mutate() : null;
+    }
+
+    @Override
+    public void openArtistByName(@Nullable String artistName) {
+        if (artistName == null || artistName.trim().isEmpty() || binding == null || activity == null || a == null || !isAdded()) {
+            return;
+        }
+        String query = artistName.trim();
+        Artist targetArtist = null;
+        int listIndex = -1;
+        for (int i = 0; i < RuntimeData.artists.size(); i++) {
+            Artist candidate = RuntimeData.artists.get(i);
+            if (candidate != null && candidate.name != null && candidate.name.equalsIgnoreCase(query)) {
+                targetArtist = candidate;
+                listIndex = i;
+                break;
+            }
+        }
+
+        Uri coverUri = artistCoverMap.get(targetArtist != null ? targetArtist.name : query);
+        if (targetArtist == null) {
+            ArrayList<Song> fallbackSongs = new ArrayList<>();
+            long syntheticId = Math.abs((long) query.hashCode());
+            for (Song song : RuntimeData.songs) {
+                if (song != null && song.artist != null && song.artist.equalsIgnoreCase(query)) {
+                    fallbackSongs.add(song);
+                    if (coverUri == null) coverUri = song.getArtworkUri();
+                }
+            }
+            if (fallbackSongs.isEmpty()) return;
+            targetArtist = new Artist(syntheticId, fallbackSongs.get(0).artist, 1, fallbackSongs.size());
+            artistSongsMap.put(targetArtist.name, fallbackSongs);
+        } else if (coverUri == null) {
+            ArrayList<Song> songsForArtist = artistSongsMap.get(targetArtist.name);
+            if (songsForArtist != null) {
+                for (Song song : songsForArtist) {
+                    if (song != null && song.getArtworkUri() != null) {
+                        coverUri = song.getArtworkUri();
+                        break;
+                    }
+                }
+            }
+        }
+
+        View anchorView = activity.rootCard;
+        ImageView coverView = new ImageView(requireContext());
+        if (listIndex >= 0 && headerAdapter != null) {
+            int adapterPos = listIndex + headerAdapter.getItemCount();
+            RecyclerView.ViewHolder vh = binding.artistsList.findViewHolderForAdapterPosition(adapterPos);
+            if (vh instanceof ArtistsListAdapter.ViewHolder) {
+                ArtistsListAdapter.ViewHolder holder = (ArtistsListAdapter.ViewHolder) vh;
+                anchorView = holder.cardBinding.item;
+                coverView = holder.cardBinding.artistCover;
+            }
+        }
+        openArtistDetails(anchorView, coverView, targetArtist, coverUri);
+    }
+
+    private void openArtistDetails(
+            @NonNull View itemView,
+            @NonNull ImageView coverView,
+            @NonNull Artist artist,
+            @Nullable Uri coverUri) {
+        if (binding == null || activity == null || a == null || !isAdded()) {
+            return;
+        }
+        if (morphController == null) {
+            morphController = new DetailsMorphController(
+                    activity.detailsHost,
+                    activity.detailsDimScrim,
+                    activity.detailsMorphBounds,
+                    activity.detailsCard
+            );
+            morphController.setClipBoundaryView(activity.rootCard);
+        }
+        if (morphController.isOpen() || morphController.isClosing()) {
+            return;
+        }
+        activity.viewpager.setUserInputEnabled(false);
+
+        ViewGroup.MarginLayoutParams rootLp =
+                (ViewGroup.MarginLayoutParams) activity.rootCard.getLayoutParams();
+        ViewGroup.MarginLayoutParams hostLp =
+                (ViewGroup.MarginLayoutParams) activity.detailsHost.getLayoutParams();
+        if (hostLp.bottomMargin != rootLp.bottomMargin || hostLp.topMargin != 0) {
+            hostLp.setMargins(0, 0, 0, rootLp.bottomMargin);
+            activity.detailsHost.setLayoutParams(hostLp);
+        }
+
+        final Drawable heroPlaceholder = cloneDrawableSafely(coverView.getDrawable());
+        final ArrayList<Song> cachedSongs = artist.name != null ? artistSongsMap.get(artist.name) : null;
+        final ArtistDetailsFragment fragment = ArtistDetailsFragment.newInstance(artist, coverUri);
+
+        morphController.open(
+                itemView,
+                24f,
+                () -> {
+                    ArtistDetailsFragment.setPendingOpenData(heroPlaceholder, cachedSongs);
+                    try {
+                        a.getSupportFragmentManager().beginTransaction()
+                                .replace(R.id.artist_details_container, fragment)
+                                .commitNow();
+                    } finally {
+                        ArtistDetailsFragment.clearPendingOpenData();
+                    }
+                    a.setActiveDetailsCloseHandler(this::dismissDetailsImmediately);
+                    boolean playerExpanded = activity.miniPlayer.getState() == ExpressiveBottomSheet.STATE_EXPANDED;
+                    backCallback.setEnabled(!playerExpanded);
+                },
+                null
+        );
+    }
+
+    private void closeFragment() {
+        if (morphController == null || !morphController.isOpen() || morphController.isClosing()) {
+            return;
+        }
+        backCallback.setEnabled(false);
+        if (a != null) {
+            a.setActiveDetailsCloseHandler(null);
+        }
+        morphController.close(() -> {
+            removeDetailsFragment();
+            if (activity != null) {
+                activity.viewpager.setUserInputEnabled(true);
+            }
+        });
+    }
+
+    private void dismissDetailsImmediately() {
+        backCallback.setEnabled(false);
+        if (a != null) {
+            a.setActiveDetailsCloseHandler(null);
+        }
+        if (morphController != null) {
+            morphController.dismissImmediately(() -> {
+                removeDetailsFragment();
+                if (activity != null) {
+                    activity.viewpager.setUserInputEnabled(true);
+                }
+            });
+        } else {
+            removeDetailsFragment();
+            if (activity != null) {
+                activity.viewpager.setUserInputEnabled(true);
+            }
+        }
+    }
+
+    private void removeDetailsFragment() {
+        if (a == null || a.isDestroyed()) return;
+        FragmentManager fm = a.getSupportFragmentManager();
+        Fragment detail = fm.findFragmentById(R.id.artist_details_container);
+        if (detail != null && !fm.isStateSaved()) {
+            fm.beginTransaction().remove(detail).commitAllowingStateLoss();
+        }
+    }
+
     public class ArtistsListAdapter extends RecyclerView.Adapter<ArtistsListAdapter.ViewHolder> {
 
-        int c3 = MaterialColorUtils.colorOnSurface;
-        int c4 = MaterialColorUtils.colorOutline;
-
-        private ArrayList<Artist> data;
-
-        private static final int TYPE_SINGLE = -1;
-        private static final int TYPE_TOP = 0;
-        private static final int TYPE_MIDDLE = 1;
-        private static final int TYPE_BOTTOM = 2;
+        private final ArrayList<Artist> data;
 
         public ArtistsListAdapter(Context c, ArrayList<Artist> arraylist) {
-            data = arraylist;
+            data = new ArrayList<>(arraylist);
         }
 
         @NonNull
         @Override
         public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            LayoutInflater inflater = LayoutInflater.from(parent.getContext());
-            int layout;
-            if (viewType == TYPE_TOP) layout = R.layout.artist_item_top;
-            else if (viewType == TYPE_BOTTOM) layout = R.layout.artist_item_bottom;
-            else if (viewType == TYPE_SINGLE) layout = R.layout.artist_item_single;
-            else layout = R.layout.artist_item_middle;
-
-            return new ViewHolder(inflater.inflate(layout, parent, false));
+            ArtistCardItemBinding cardBinding = ArtistCardItemBinding.inflate(
+                    LayoutInflater.from(parent.getContext()),
+                    parent,
+                    false
+            );
+            return new ViewHolder(cardBinding);
         }
 
         @SuppressLint("SetTextI18n")
         @Override
         public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
-            View view = holder.itemView;
-            ArtistItemMiddleBinding itemBinding = ArtistItemMiddleBinding.bind(view);
+            Artist artist = data.get(position);
+            ArtistCardItemBinding itemBinding = holder.cardBinding;
 
-            itemBinding.item.setChecked(false);
-            itemBinding.vumeterFrame.setVisibility(View.INVISIBLE);
-            itemBinding.artistName.setTextColor(c3);
-            itemBinding.artistInfo.setTextColor(c4);
+            ViewCompat.setTransitionName(
+                    itemBinding.item,
+                    "artist_card_" + artist.id + "_" + position
+            );
 
-            String title = data.get(position).name;
-            int tracks = data.get(position).numberOfTracks;
-            int albums = data.get(position).numberOfAlbums;
-
-            Uri coverUri = null;
-            for (com.xapps.media.xmusic.models.Song s : RuntimeData.songs) {
-                if (title != null && title.equals(s.artist)) {
-                    coverUri = s.getArtworkUri();
-                    break;
-                }
+            int hash = artist.name != null ? artist.name.hashCode() : Long.hashCode(artist.id);
+            int heightIndex = Math.abs(hash) % STAGGERED_HEIGHTS_DP.length;
+            int cardHeightPx = XUtils.convertToPx(holder.itemView.getContext(), STAGGERED_HEIGHTS_DP[heightIndex]);
+            ViewGroup.LayoutParams contentLp = itemBinding.cardContent.getLayoutParams();
+            if (contentLp.height != cardHeightPx) {
+                contentLp.height = cardHeightPx;
+                itemBinding.cardContent.setLayoutParams(contentLp);
             }
 
+            itemBinding.vumeterFrame.setVisibility(View.INVISIBLE);
+
+            Uri coverUri = getArtistCoverUri(artist);
+            itemBinding.artistCover.setImageDrawable(null);
             Glide.with(f)
                     .load(coverUri)
                     .centerCrop()
-                    .fallback(placeholder)
-                    .error(placeholder)
+                    .disallowHardwareConfig()
+                    .fallback(R.drawable.artist_placeholder)
+                    .error(R.drawable.artist_placeholder)
                     .diskCacheStrategy(DiskCacheStrategy.RESOURCE)
-                    .transition(DrawableTransitionOptions.withCrossFade())
-                    .placeholder(placeholder)
-                    .override(imageSize, imageSize)
+                    .transition(DrawableTransitionOptions.withCrossFade(crossFadeFactory))
                     .into(itemBinding.artistCover);
 
-            if (title == null || title.isEmpty()) {
+            if (artist.name == null || artist.name.isEmpty()) {
                 itemBinding.artistName.setText(getString(R.string.unknown));
+                itemBinding.artistInfo.setText(formatArtistSubtitle(artist));
             } else {
-                itemBinding.artistName.setText(title);
-                String trackStr = tracks + " " + (tracks == 1 ? "Track" : "Tracks");
-                String albumStr = albums + " " + (albums == 1 ? "Album" : "Albums");
-                itemBinding.artistInfo.setText(trackStr + " • " + albumStr);
+                itemBinding.artistName.setText(artist.name);
+                itemBinding.artistInfo.setText(formatArtistSubtitle(artist));
             }
 
-            itemBinding.item.setOnClickListener(v -> {
-            });
+            itemBinding.item.setOnClickListener(v ->
+                    openArtistDetails(itemBinding.item, itemBinding.artistCover, artist, coverUri)
+            );
             itemBinding.optionsIcon.setOnClickListener(v -> {
+                // you saw nothing here
             });
         }
 
@@ -211,36 +579,77 @@ public class ArtistsFragment extends BaseFragment implements FragmentCallback {
         @Override
         public void onViewRecycled(@NonNull ViewHolder holder) {
             super.onViewRecycled(holder);
-            View v = holder.itemView.findViewById(R.id.artistCover);
-            Glide.with(holder.itemView.getContext()).clear(v);
-        }
-
-        @Override
-        public int getItemViewType(int position) {
-            int size = getItemCount();
-
-            if (size == 1) {
-                return TYPE_SINGLE;
-            }
-
-            if (size == 2) {
-                return position == 0 ? TYPE_TOP : TYPE_BOTTOM;
-            }
-
-            if (position == 0) return TYPE_TOP;
-            if (position == size - 1) return TYPE_BOTTOM;
-            return TYPE_MIDDLE;
+            Glide.with(holder.itemView.getContext()).clear(holder.cardBinding.artistCover);
         }
 
         class ViewHolder extends RecyclerView.ViewHolder {
-            public ViewHolder(View v) {
-                super(v);
+            final ArtistCardItemBinding cardBinding;
+
+            public ViewHolder(@NonNull ArtistCardItemBinding cardBinding) {
+                super(cardBinding.getRoot());
+                this.cardBinding = cardBinding;
             }
         }
 
-        public void updateData(ArrayList<Artist> a) {
-            data = a;
-            notifyDataSetChanged();
+        public void updateData(@NonNull ArrayList<Artist> newList) {
+            final int gen = ++sortGeneration;
+            final ArrayList<Artist> oldSnapshot = new ArrayList<>(this.data);
+            final ArrayList<Artist> newSnapshot = new ArrayList<>(newList);
+            executor.execute(() -> {
+                DiffUtil.DiffResult diffResult = DiffUtil.calculateDiff(new ArtistDiffCallback(oldSnapshot, newSnapshot));
+                mainHandler.post(() -> {
+                    if (gen != sortGeneration || binding == null || !isAdded()) return;
+                    data.clear();
+                    data.addAll(newSnapshot);
+                    diffResult.dispatchUpdatesTo(this);
+                    RecyclerView.ItemAnimator animator = binding.artistsList.getItemAnimator();
+                    if (animator != null) {
+                        animator.isRunning(() -> {
+                            isSortingInProgress = false;
+                            if (binding != null) {
+                                binding.artistsList.invalidateItemDecorations();
+                            }
+                        });
+                    } else {
+                        isSortingInProgress = false;
+                        binding.artistsList.invalidateItemDecorations();
+                    }
+                });
+            });
+        }
+    }
+
+    private static class ArtistDiffCallback extends DiffUtil.Callback {
+        private final ArrayList<Artist> oldList;
+        private final ArrayList<Artist> newList;
+
+        ArtistDiffCallback(@NonNull ArrayList<Artist> oldList, @NonNull ArrayList<Artist> newList) {
+            this.oldList = oldList;
+            this.newList = newList;
+        }
+
+        @Override
+        public int getOldListSize() {
+            return oldList.size();
+        }
+
+        @Override
+        public int getNewListSize() {
+            return newList.size();
+        }
+
+        @Override
+        public boolean areItemsTheSame(int oldItemPosition, int newItemPosition) {
+            return oldList.get(oldItemPosition).id == newList.get(newItemPosition).id;
+        }
+
+        @Override
+        public boolean areContentsTheSame(int oldItemPosition, int newItemPosition) {
+            Artist o = oldList.get(oldItemPosition);
+            Artist n = newList.get(newItemPosition);
+            return o.numberOfTracks == n.numberOfTracks
+                    && o.numberOfAlbums == n.numberOfAlbums
+                    && Objects.equals(o.name, n.name);
         }
     }
 
@@ -252,55 +661,91 @@ public class ArtistsFragment extends BaseFragment implements FragmentCallback {
             return new HeaderViewHolder(headerView);
         }
 
+        @Override
+        public void onBindViewHolder(@NonNull HeaderViewHolder holder, int position, @NonNull List<Object> payloads) {
+            if (!payloads.isEmpty()) {
+                MaterialButton filterButton = holder.itemView.findViewById(R.id.sort_filter_button);
+                filterButton.setText(getSortLabel(DataManager.getArtistFilterType()));
+                return;
+            }
+            super.onBindViewHolder(holder, position, payloads);
+        }
+
+        private String getSortLabel(ArtistSorter.SortBy sortBy) {
+            return sortBy == ArtistSorter.SortBy.ALPHABETIC
+                    ? getString(R.string.sort_artist_alpha)
+                    : "Tracks";
+        }
+
         @SuppressLint("ClickableViewAccessibility")
         @Override
         public void onBindViewHolder(@NonNull HeaderViewHolder holder, int position) {
-            activity.bottomNavigation.post(() -> {
-                if (scroller == null) {
-                    assert getActivity() != null;
-                    scroller = new FastScrollerBuilder(binding.artistsList).useMd2Style().setPopupStyle(t -> {
-                        t.setTextColor(MaterialColorUtils.colorOnPrimaryContainer);
-                        t.setTextSize(XUtils.convertSpToPx(requireContext(), 18f));
-                        t.setGravity(Gravity.CENTER);
-                        t.setBackground(ContextCompat.getDrawable(requireContext(), R.drawable.shape_clover));
-                    }).setPopupTextProvider((view, position2) -> {
-                        if (position2 <= 0 || position2 - 1 >= RuntimeData.artists.size()) {
-                            return "—";
-                        }
-
-                        Artist artist = RuntimeData.artists.get(position2 - 1);
-                        String name = artist.name;
-
-                        if (name == null || name.isEmpty()) {
-                            return "#";
-                        }
-
-                        return String.valueOf(Character.toUpperCase(name.charAt(0)));
-                    }).setPadding(0, XUtils.convertToPx(getActivity(), 8f) + holder.itemView.getHeight(), 0, XUtils.convertToPx(getActivity(), 8f)).build();
-                }
-            });
             View view = holder.itemView;
-            TextView sg = view.findViewById(R.id.songs_count);
-            sg.setText(getString(R.string.artists_count_format, size));
             MaterialButton orderButton = view.findViewById(R.id.order_type_button);
             orderButton.setChecked(!DataManager.isArtistDescendingOrder());
             MaterialButton filterButton = view.findViewById(R.id.sort_filter_button);
-            MaterialSplitButton msb = view.findViewById(R.id.split_button);
+            filterButton.setText(getSortLabel(DataManager.getArtistFilterType()));
+            MaterialButton playAllButton = view.findViewById(R.id.play_all_button);
+            MaterialButton shuffleAllButton = view.findViewById(R.id.shuffle_all_button);
+
+            playAllButton.setOnClickListener(v -> {
+                if (a == null || a.getController() == null || RuntimeData.songs.isEmpty()) return;
+                if (activity != null && (activity.miniPlayer.getState() == ExpressiveBottomSheet.STATE_SETTLING
+                        || activity.miniPlayer.getState() == ExpressiveBottomSheet.STATE_DRAGGING)) return;
+                long now = System.currentTimeMillis();
+                if (now - lastPlaybackClickTime < 300L) return;
+                lastPlaybackClickTime = now;
+
+                int targetIndex = 0;
+                if (!RuntimeData.artists.isEmpty() && RuntimeData.artists.get(0).name != null) {
+                    String firstArtist = RuntimeData.artists.get(0).name;
+                    for (int i = 0; i < RuntimeData.songs.size(); i++) {
+                        if (Objects.equals(firstArtist, RuntimeData.songs.get(i).artist)) {
+                            targetIndex = i;
+                            break;
+                        }
+                    }
+                }
+                a.setSong(targetIndex);
+            });
+
+            shuffleAllButton.setOnClickListener(v -> {
+                if (a == null || a.getController() == null || RuntimeData.songs.isEmpty()) return;
+                if (activity != null && (activity.miniPlayer.getState() == ExpressiveBottomSheet.STATE_SETTLING
+                        || activity.miniPlayer.getState() == ExpressiveBottomSheet.STATE_DRAGGING)) return;
+                long now = System.currentTimeMillis();
+                if (now - lastPlaybackClickTime < 300L) return;
+                lastPlaybackClickTime = now;
+
+                int randomIndex = new Random().nextInt(RuntimeData.songs.size());
+                a.setSong(randomIndex);
+            });
             orderButton.setOnClickListener(v -> {
                 boolean b = orderButton.isChecked();
+                if (isSortOrRefreshBlocked() || isSortPopupShowing) {
+                    orderButton.setChecked(!b);
+                    return;
+                }
+                isSortingInProgress = true;
                 DataManager.setArtistDescendingOrder(!b);
                 ArtistSorter.sort(RuntimeData.artists, DataManager.getArtistFilterType(), !b, sorted -> {
+                    if (binding == null || artistsAdapter == null) {
+                        isSortingInProgress = false;
+                        return;
+                    }
                     RuntimeData.artists = sorted;
                     artistsAdapter.updateData(sorted);
                 });
             });
             filterButton.setOnClickListener(v -> {
+                if (isSortOrRefreshBlocked() || isSortPopupShowing) return;
+                isSortPopupShowing = true;
+
                 LayoutArtistSortPopupBinding b = LayoutArtistSortPopupBinding.inflate(getLayoutInflater());
 
                 final boolean[] isDismissing = new boolean[]{false};
-                final SpringAnimation[] activeSprings = new SpringAnimation[2];
 
-                int cardWidth = XUtils.convertToPx(requireContext(), 230f);
+                int cardWidth = XUtils.convertToPx(requireContext(), 216f);
                 b.popupCard.measure(
                         View.MeasureSpec.makeMeasureSpec(cardWidth, View.MeasureSpec.EXACTLY),
                         View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
@@ -311,18 +756,14 @@ public class ArtistsFragment extends BaseFragment implements FragmentCallback {
 
                 Runnable onBackStartLogic = () -> {
                     if (isDismissing[0]) return;
-                    if (activeSprings[0] != null && activeSprings[0].isRunning()) activeSprings[0].cancel();
-                    if (activeSprings[1] != null && activeSprings[1].isRunning()) activeSprings[1].cancel();
                     b.popupCard.animate().cancel();
                 };
 
                 java.util.function.Consumer<Float> onBackProgressLogic = progress -> {
                     if (isDismissing[0]) return;
-                    if (activeSprings[0] != null && activeSprings[0].isRunning()) activeSprings[0].cancel();
-                    if (activeSprings[1] != null && activeSprings[1].isRunning()) activeSprings[1].cancel();
                     b.popupCard.animate().cancel();
 
-                    float scale = Math.max(0.6f, 1f - (0.4f * progress));
+                    float scale = Math.max(0.75f, 1f - (0.25f * progress));
                     float alpha = Math.max(0f, 1f - progress);
 
                     b.popupCard.setPivotX(cardWidth);
@@ -340,8 +781,9 @@ public class ArtistsFragment extends BaseFragment implements FragmentCallback {
                             .alpha(1f)
                             .scaleX(1f)
                             .scaleY(1f)
-                            .setDuration(160)
-                            .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                            .translationY(0f)
+                            .setDuration(180L)
+                            .setInterpolator(new PathInterpolator(0.05f, 0.7f, 0.1f, 1f))
                             .start();
                 };
 
@@ -350,7 +792,7 @@ public class ArtistsFragment extends BaseFragment implements FragmentCallback {
                     if (popupHolder[0] != null) popupHolder[0].dismiss();
                 };
 
-                final OnBackPressedCallback backCallback = new OnBackPressedCallback(true) {
+                final OnBackPressedCallback popupBackCallback = new OnBackPressedCallback(true) {
                     @Override
                     public void handleOnBackStarted(@NonNull BackEventCompat backEvent) {
                         onBackStartLogic.run();
@@ -382,7 +824,7 @@ public class ArtistsFragment extends BaseFragment implements FragmentCallback {
                     public void dismiss() {
                         if (!isDismissing[0]) {
                             isDismissing[0] = true;
-                            backCallback.setEnabled(false);
+                            popupBackCallback.setEnabled(false);
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && windowBackCallback[0] != null) {
                                 OnBackInvokedDispatcher dispatcher = b.getRoot().findOnBackInvokedDispatcher();
                                 if (dispatcher != null) {
@@ -390,21 +832,21 @@ public class ArtistsFragment extends BaseFragment implements FragmentCallback {
                                 }
                                 windowBackCallback[0] = null;
                             }
-                            if (activeSprings[0] != null && activeSprings[0].isRunning()) activeSprings[0].cancel();
-                            if (activeSprings[1] != null && activeSprings[1].isRunning()) activeSprings[1].cancel();
+                            b.popupCard.animate().cancel();
 
                             if (DataManager.isBlurOn() && XUtils.areBlursOrDynamicColorsSupported()) {
-                                XUtils.animateBlur(activity.Coordinator, false, 160);
+                                XUtils.animateBlur(activity.Coordinator, false, 150);
                             }
 
                             b.popupCard.setPivotX(cardWidth);
                             b.popupCard.setPivotY(0f);
                             b.popupCard.animate()
                                     .alpha(0f)
-                                    .scaleX(0.7f)
-                                    .scaleY(0.7f)
-                                    .setDuration(160)
-                                    .setInterpolator(new android.view.animation.AccelerateInterpolator())
+                                    .scaleX(0.88f)
+                                    .scaleY(0.78f)
+                                    .translationY(-XUtils.convertToPx(requireContext(), 4f))
+                                    .setDuration(150L)
+                                    .setInterpolator(new PathInterpolator(0.3f, 0f, 0.8f, 0.15f))
                                     .setListener(new android.animation.AnimatorListenerAdapter() {
                                         private boolean finished = false;
                                         @Override
@@ -437,8 +879,9 @@ public class ArtistsFragment extends BaseFragment implements FragmentCallback {
                 popupHolder[0] = popup;
 
                 popup.setOnDismissListener(() -> {
-                    backCallback.setEnabled(false);
-                    backCallback.remove();
+                    isSortPopupShowing = false;
+                    popupBackCallback.setEnabled(false);
+                    popupBackCallback.remove();
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && windowBackCallback[0] != null) {
                         OnBackInvokedDispatcher dispatcher = b.getRoot().findOnBackInvokedDispatcher();
                         if (dispatcher != null) {
@@ -451,49 +894,95 @@ public class ArtistsFragment extends BaseFragment implements FragmentCallback {
                 popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
                 popup.setElevation(0f);
                 popup.setFocusable(true);
+                popup.setInputMethodMode(PopupWindow.INPUT_METHOD_NOT_NEEDED);
+                popup.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
                 popup.setOutsideTouchable(false);
                 popup.setClippingEnabled(false);
                 popup.setAnimationStyle(0);
 
                 boolean isAlpha = DataManager.getArtistFilterType() == ArtistSorter.SortBy.ALPHABETIC;
-                b.radioSortAlpha.setChecked(isAlpha);
                 b.cardSortAlpha.setChecked(isAlpha);
-                b.textSortAlpha.setTextColor(isAlpha ? MaterialColorUtils.colorPrimary : MaterialColorUtils.colorOnSurface);
+                b.checkSortAlpha.setVisibility(isAlpha ? View.VISIBLE : View.GONE);
+                b.textSortAlpha.setTextColor(isAlpha ? MaterialColorUtils.colorOnPrimaryContainer : MaterialColorUtils.colorOnSurface);
+                b.textSortAlpha.setTypeface(null, isAlpha ? Typeface.BOLD : Typeface.NORMAL);
 
-                b.radioSortCount.setChecked(!isAlpha);
                 b.cardSortCount.setChecked(!isAlpha);
-                b.textSortCount.setTextColor(!isAlpha ? MaterialColorUtils.colorPrimary : MaterialColorUtils.colorOnSurface);
+                b.checkSortCount.setVisibility(!isAlpha ? View.VISIBLE : View.GONE);
+                b.textSortCount.setTextColor(!isAlpha ? MaterialColorUtils.colorOnPrimaryContainer : MaterialColorUtils.colorOnSurface);
+                b.textSortCount.setTypeface(null, !isAlpha ? Typeface.BOLD : Typeface.NORMAL);
 
-                b.cardSortAlpha.setOnClickListener(v2 -> {
-                    if (isDismissing[0]) return;
-                    b.radioSortAlpha.setChecked(true);
-                    b.cardSortAlpha.setChecked(true);
-                    b.textSortAlpha.setTextColor(MaterialColorUtils.colorPrimary);
-                    b.radioSortCount.setChecked(false);
-                    b.cardSortCount.setChecked(false);
-                    b.textSortCount.setTextColor(MaterialColorUtils.colorOnSurface);
-                    DataManager.setArtistFilterType(ArtistSorter.SortBy.ALPHABETIC);
-                    ArtistSorter.sort(RuntimeData.artists, ArtistSorter.SortBy.ALPHABETIC, DataManager.isArtistDescendingOrder(), sortedMap -> {
+                final boolean[] isSelectionAnimating = new boolean[1];
+                View.OnClickListener sortOptionClickListener = v2 -> {
+                    if (isDismissing[0] || isSelectionAnimating[0] || isSortOrRefreshBlocked()) return;
+                    ArtistSorter.SortBy targetSort = v2.getId() == b.cardSortAlpha.getId()
+                            ? ArtistSorter.SortBy.ALPHABETIC
+                            : ArtistSorter.SortBy.SONG_COUNT;
+                    if (DataManager.getArtistFilterType() == targetSort) {
+                        popup.dismiss();
+                        return;
+                    }
+
+                    isSelectionAnimating[0] = true;
+                    isSortingInProgress = true;
+
+                    boolean selectAlpha = targetSort == ArtistSorter.SortBy.ALPHABETIC;
+                    ImageView incomingCheck = selectAlpha ? b.checkSortAlpha : b.checkSortCount;
+                    ImageView outgoingCheck = selectAlpha ? b.checkSortCount : b.checkSortAlpha;
+
+                    TransitionSet checkTransition = new TransitionSet()
+                            .setOrdering(TransitionSet.ORDERING_TOGETHER)
+                            .addTransition(new ChangeBounds()
+                                    .addTarget(b.textSortAlpha)
+                                    .addTarget(b.textSortCount))
+                            .addTransition(new Fade(Fade.OUT).addTarget(outgoingCheck))
+                            .setDuration(200L)
+                            .setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f));
+                    TransitionManager.beginDelayedTransition(b.popupCard, checkTransition);
+
+                    b.cardSortAlpha.setChecked(selectAlpha);
+                    b.textSortAlpha.setTextColor(selectAlpha ? MaterialColorUtils.colorOnPrimaryContainer : MaterialColorUtils.colorOnSurface);
+                    b.textSortAlpha.setTypeface(null, selectAlpha ? Typeface.BOLD : Typeface.NORMAL);
+
+                    b.cardSortCount.setChecked(!selectAlpha);
+                    b.textSortCount.setTextColor(!selectAlpha ? MaterialColorUtils.colorOnPrimaryContainer : MaterialColorUtils.colorOnSurface);
+                    b.textSortCount.setTypeface(null, !selectAlpha ? Typeface.BOLD : Typeface.NORMAL);
+
+                    outgoingCheck.animate().cancel();
+                    outgoingCheck.setVisibility(View.GONE);
+
+                    incomingCheck.animate().cancel();
+                    incomingCheck.setVisibility(View.VISIBLE);
+                    incomingCheck.setScaleX(0.35f);
+                    incomingCheck.setScaleY(0.35f);
+                    incomingCheck.setAlpha(0f);
+                    incomingCheck.animate()
+                            .scaleX(1f)
+                            .scaleY(1f)
+                            .alpha(1f)
+                            .setDuration(200L)
+                            .setInterpolator(new OvershootInterpolator(1.6f))
+                            .start();
+
+                    DataManager.setArtistFilterType(targetSort);
+                    filterButton.setText(getSortLabel(targetSort));
+                    ArtistSorter.sort(RuntimeData.artists, targetSort, DataManager.isArtistDescendingOrder(), sortedMap -> {
+                        if (binding == null || artistsAdapter == null) {
+                            isSortingInProgress = false;
+                            return;
+                        }
                         RuntimeData.artists = sortedMap;
                         artistsAdapter.updateData(sortedMap);
                     });
-                    popup.dismiss();
-                });
-                b.cardSortCount.setOnClickListener(v2 -> {
-                    if (isDismissing[0]) return;
-                    b.radioSortAlpha.setChecked(false);
-                    b.cardSortAlpha.setChecked(false);
-                    b.textSortAlpha.setTextColor(MaterialColorUtils.colorOnSurface);
-                    b.radioSortCount.setChecked(true);
-                    b.cardSortCount.setChecked(true);
-                    b.textSortCount.setTextColor(MaterialColorUtils.colorPrimary);
-                    DataManager.setArtistFilterType(ArtistSorter.SortBy.SONG_COUNT);
-                    ArtistSorter.sort(RuntimeData.artists, ArtistSorter.SortBy.SONG_COUNT, DataManager.isArtistDescendingOrder(), sortedMap -> {
-                        RuntimeData.artists = sortedMap;
-                        artistsAdapter.updateData(sortedMap);
-                    });
-                    popup.dismiss();
-                });
+
+                    mainHandler.postDelayed(() -> {
+                        if (!isDismissing[0] && popup.isShowing()) {
+                            popup.dismiss();
+                        }
+                    }, 210L);
+                };
+
+                b.cardSortAlpha.setOnClickListener(sortOptionClickListener);
+                b.cardSortCount.setOnClickListener(sortOptionClickListener);
 
                 final boolean[] downOutside = new boolean[1];
 
@@ -534,9 +1023,7 @@ public class ArtistsFragment extends BaseFragment implements FragmentCallback {
                     return false;
                 });
 
-                b.getRoot().setFocusableInTouchMode(true);
-
-                if (DataManager.isBlurOn() && XUtils.areBlursOrDynamicColorsSupported()) XUtils.animateBlur(activity.Coordinator, true, 300);
+                if (DataManager.isBlurOn() && XUtils.areBlursOrDynamicColorsSupported()) XUtils.animateBlur(activity.Coordinator, true, 240);
 
                 View anchorView = filterButton;
                 int[] location = new int[2];
@@ -544,7 +1031,7 @@ public class ArtistsFragment extends BaseFragment implements FragmentCallback {
                 int anchorRight = location[0] + anchorView.getWidth();
                 int anchorBottom = location[1] + anchorView.getHeight();
 
-                int gap = XUtils.convertToPx(requireContext(), 4f);
+                int gap = XUtils.convertToPx(requireContext(), 6f);
                 int targetX = anchorRight - cardWidth;
                 int targetY = anchorBottom + gap;
 
@@ -564,11 +1051,12 @@ public class ArtistsFragment extends BaseFragment implements FragmentCallback {
 
                 b.popupCard.setPivotX(cardWidth);
                 b.popupCard.setPivotY(0f);
-                b.popupCard.setScaleX(0.7f);
-                b.popupCard.setScaleY(0.7f);
+                b.popupCard.setScaleX(0.86f);
+                b.popupCard.setScaleY(0.72f);
+                b.popupCard.setTranslationY(-XUtils.convertToPx(requireContext(), 6f));
                 b.popupCard.setAlpha(0f);
 
-                a.getOnBackPressedDispatcher().addCallback(backCallback);
+                a.getOnBackPressedDispatcher().addCallback(popupBackCallback);
                 popup.showAtLocation(anchorView, Gravity.NO_GRAVITY, 0, 0);
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -602,36 +1090,31 @@ public class ArtistsFragment extends BaseFragment implements FragmentCallback {
                     });
                 }
 
-                SpringForce springX = new SpringForce(1f)
-                        .setDampingRatio(0.40f)
-                        .setStiffness(600f);
-
-                SpringForce springY = new SpringForce(1f)
-                        .setDampingRatio(0.40f)
-                        .setStiffness(600f);
-
-                SpringAnimation animX = new SpringAnimation(b.popupCard, DynamicAnimation.SCALE_X);
-                animX.setSpring(springX);
-                animX.setStartValue(0.7f);
-
-                SpringAnimation animY = new SpringAnimation(b.popupCard, DynamicAnimation.SCALE_Y);
-                animY.setSpring(springY);
-                animY.setStartValue(0.7f);
-
-                activeSprings[0] = animX;
-                activeSprings[1] = animY;
-
-                b.popupCard.animate().alpha(1f).setDuration(150).start();
-                animX.start();
-                animY.start();
+                b.popupCard.animate()
+                        .alpha(1f)
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .translationY(0f)
+                        .setDuration(220L)
+                        .setInterpolator(new PathInterpolator(0.05f, 0.7f, 0.1f, 1f))
+                        .start();
             });
-
         }
 
         @Override
         public int getItemCount() {
             return 1;
         }
+
+        @Override
+        public void onViewAttachedToWindow(@NonNull HeaderViewHolder holder) {
+            super.onViewAttachedToWindow(holder);
+            ViewGroup.LayoutParams lp = holder.itemView.getLayoutParams();
+            if (lp instanceof StaggeredGridLayoutManager.LayoutParams) {
+                ((StaggeredGridLayoutManager.LayoutParams) lp).setFullSpan(true);
+            }
+        }
+
         class HeaderViewHolder extends RecyclerView.ViewHolder {
             public HeaderViewHolder(View itemView) {
                 super(itemView);
@@ -639,25 +1122,105 @@ public class ArtistsFragment extends BaseFragment implements FragmentCallback {
         }
     }
 
-    public class BottomSpacingDecoration extends RecyclerView.ItemDecoration {
-        private final int bottomSpacing;
-        private int spacing;
-        private int sideSpacing;
-        public BottomSpacingDecoration(int bottomSpacing) {
-            sideSpacing = XUtils.convertToPx(getActivity(), 12f);
-            this.bottomSpacing = bottomSpacing;
-            spacing = XUtils.convertToPx(getActivity(), 2f);
+    public class StaggeredSpacingDecoration extends RecyclerView.ItemDecoration {
+        private final int outerMargin;
+        private final int halfGap;
+        private final int verticalGap;
+        private final int headerTopGap;
+
+        public StaggeredSpacingDecoration() {
+            outerMargin = XUtils.convertToPx(requireContext(), 12f);
+            halfGap = XUtils.convertToPx(requireContext(), 5f);
+            verticalGap = XUtils.convertToPx(requireContext(), 10f);
+            headerTopGap = XUtils.convertToPx(requireContext(), 8f);
         }
 
         @Override
         public void getItemOffsets(@NonNull Rect outRect, @NonNull View view, @NonNull RecyclerView parent, @NonNull RecyclerView.State state) {
-            int position = parent.getChildAdapterPosition(view);
-            if (position == RecyclerView.NO_POSITION) return;
-            if (position == state.getItemCount() - 1) {
-                outRect.set(sideSpacing, 0, sideSpacing, bottomSpacing);
-            } else {
-                outRect.set(sideSpacing, 0, sideSpacing, spacing);
+            RecyclerView.ViewHolder vh = parent.getChildViewHolder(view);
+            if (vh instanceof HeaderAdapter.HeaderViewHolder) {
+                outRect.set(outerMargin, headerTopGap, outerMargin, verticalGap);
+                return;
             }
+            ViewGroup.LayoutParams rawLp = view.getLayoutParams();
+            if (rawLp instanceof StaggeredGridLayoutManager.LayoutParams) {
+                StaggeredGridLayoutManager.LayoutParams lp = (StaggeredGridLayoutManager.LayoutParams) rawLp;
+                if (lp.isFullSpan()) {
+                    outRect.set(outerMargin, 0, outerMargin, verticalGap);
+                    return;
+                }
+                int spanIndex = lp.getSpanIndex();
+                if (spanIndex == 0) {
+                    outRect.set(outerMargin, 0, halfGap, verticalGap);
+                } else if (spanIndex == 1) {
+                    outRect.set(halfGap, 0, outerMargin, verticalGap);
+                } else {
+                    outRect.set(halfGap, 0, halfGap, verticalGap);
+                }
+            }
+        }
+    }
+
+    private void playRefreshRevealAnimation() {
+        if (binding == null) return;
+        PathInterpolator decel = new PathInterpolator(0.05f, 0.7f, 0.1f, 1f);
+        binding.artistsList.animate().cancel();
+        binding.artistsList.animate()
+                .alpha(1f)
+                .setDuration(320L)
+                .setInterpolator(decel)
+                .start();
+
+        ArrayList<ArtistsListAdapter.ViewHolder> holders = new ArrayList<>();
+        int childCount = binding.artistsList.getChildCount();
+        for (int i = 0; i < childCount; i++) {
+            RecyclerView.ViewHolder vh = binding.artistsList.getChildViewHolder(binding.artistsList.getChildAt(i));
+            if (vh instanceof ArtistsListAdapter.ViewHolder) {
+                holders.add((ArtistsListAdapter.ViewHolder) vh);
+            }
+        }
+        holders.sort((v1, v2) -> Integer.compare(v1.getBindingAdapterPosition(), v2.getBindingAdapterPosition()));
+        for (int i = 0; i < holders.size(); i++) {
+            View child = holders.get(i).itemView;
+            child.animate().cancel();
+            child.setScaleX(0.95f);
+            child.setScaleY(0.95f);
+            child.setAlpha(0.7f);
+            child.animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .alpha(1f)
+                    .setStartDelay(Math.min(i, 8) * 22L)
+                    .setDuration(340L)
+                    .setInterpolator(decel)
+                    .start();
+        }
+    }
+
+    private void updateEmptyState(boolean isEmpty) {
+        if (binding == null) return;
+        MaterialSharedAxis msa = new MaterialSharedAxis(MaterialSharedAxis.Y, !isEmpty);
+        msa.setDuration(400);
+        TransitionManager.beginDelayedTransition(binding.coordinator, msa);
+        if (isEmpty) {
+            binding.swipeRefreshLayout.setVisibility(View.GONE);
+            binding.emptyLayout.setVisibility(View.VISIBLE);
+            binding.loadingIndicator.setVisibility(View.GONE);
+            binding.emptyPicture.setVisibility(View.VISIBLE);
+            binding.emptyTitle.setVisibility(View.VISIBLE);
+            binding.emptySubtitle.setVisibility(View.VISIBLE);
+            binding.emptyRefreshButton.setVisibility(View.VISIBLE);
+            binding.emptyRefreshButton.setOnClickListener(v -> {
+                binding.loadingIndicator.setVisibility(View.VISIBLE);
+                binding.emptyPicture.setVisibility(View.GONE);
+                binding.emptyTitle.setVisibility(View.GONE);
+                binding.emptySubtitle.setVisibility(View.GONE);
+                binding.emptyRefreshButton.setVisibility(View.GONE);
+                loadArtists();
+            });
+        } else {
+            binding.emptyLayout.setVisibility(View.GONE);
+            binding.swipeRefreshLayout.setVisibility(View.VISIBLE);
         }
     }
 
@@ -665,33 +1228,65 @@ public class ArtistsFragment extends BaseFragment implements FragmentCallback {
         executor.execute(() -> {
             SongMetadataHelper.getAllArtists(getActivity(), ArtistLoadListener.on(list -> {
                 if (getActivity() == null) return;
+                rebuildArtistCoverMap();
                 ArtistSorter.sort(list, DataManager.getArtistFilterType(), DataManager.isArtistDescendingOrder(), sortedList -> {
+                    if (getActivity() == null || binding == null) return;
                     RuntimeData.artists = sortedList;
                     size = RuntimeData.artists.size();
-                    artistsAdapter = new ArtistsListAdapter(getActivity(), RuntimeData.artists);
-                    HeaderAdapter headerAdapter = new HeaderAdapter();
-                    concatAdapter = new ConcatAdapter(headerAdapter, artistsAdapter);
                     mainHandler.post(() -> {
-                        binding.artistsList.setAdapter(concatAdapter);
-                        mainHandler.postDelayed(() -> binding.swipeRefreshLayout.setRefreshing(false), 1000);
-                        if (scroller != null) scroller.setForceHidden(false);
-                        binding.artistsList.setItemAnimator(null);
-                        MaterialSharedAxis msa = new MaterialSharedAxis(MaterialSharedAxis.Y, true);
-                        msa.setDuration(500);
-                        if (binding.emptyLayout.getVisibility() == View.VISIBLE) TransitionManager.beginDelayedTransition(binding.coordinator, msa);
-                        binding.emptyLayout.setVisibility(View.GONE);
-                        binding.swipeRefreshLayout.setVisibility(View.VISIBLE);
+                        if (binding == null || getActivity() == null) return;
+                        if (concatAdapter == null) {
+                            artistsAdapter = new ArtistsListAdapter(getActivity(), RuntimeData.artists);
+                            headerAdapter = new HeaderAdapter();
+                            concatAdapter = new ConcatAdapter(headerAdapter, artistsAdapter);
+                            binding.artistsList.setItemAnimator(new ExpressiveItemAnimator(requireContext()));
+                            binding.artistsList.setAdapter(concatAdapter);
+                            binding.swipeRefreshLayout.setRefreshing(false);
+                            isUserRefreshing = false;
+                            updateEmptyState(RuntimeData.artists.isEmpty());
+                        } else {
+                            long elapsed = SystemClock.uptimeMillis() - refreshStartTime;
+                            long remaining = isUserRefreshing ? Math.max(0L, 600L - elapsed) : 0L;
+                            mainHandler.postDelayed(() -> {
+                                if (binding == null || !isAdded()) return;
+                                isUserRefreshing = false;
+                                binding.swipeRefreshLayout.setRefreshing(false);
+                                if (headerAdapter != null) {
+                                    headerAdapter.notifyItemChanged(0, "count");
+                                }
+                                if (artistsAdapter != null) {
+                                    artistsAdapter.updateData(RuntimeData.artists);
+                                }
+                                updateEmptyState(RuntimeData.artists.isEmpty());
+                                if (!RuntimeData.artists.isEmpty()) {
+                                    playRefreshRevealAnimation();
+                                }
+                            }, remaining);
+                        }
                     });
                 });
             }, e -> {
                 Log.e("ArtistsFragment", "Failed to load artists", e);
+                mainHandler.post(() -> {
+                    if (binding != null) {
+                        isUserRefreshing = false;
+                        binding.swipeRefreshLayout.setRefreshing(false);
+                        if (RuntimeData.artists.isEmpty()) {
+                            updateEmptyState(true);
+                        } else {
+                            binding.artistsList.animate().alpha(1f).setDuration(200L).start();
+                        }
+                    }
+                });
             }));
         });
     }
 
     @Override
     public void freeze(boolean b) {
-        binding.blockingOverlay.setClickable(b);
+        if (binding != null) {
+            binding.blockingOverlay.setClickable(b);
+        }
     }
 
     @Override

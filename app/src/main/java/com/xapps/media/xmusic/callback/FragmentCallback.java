@@ -24,6 +24,14 @@ public interface FragmentCallback {
         
     }
 
+    default void updateActiveSong(@Nullable String songPath) {
+
+    }
+
+    default void openArtistByName(@Nullable String artistName) {
+
+    }
+
     default void freeze(boolean f) {
         
     }

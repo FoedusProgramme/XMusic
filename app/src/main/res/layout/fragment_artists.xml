@@ -30,6 +30,8 @@
             android:id="@+id/artistsList"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:clipChildren="false"
             android:transitionGroup="true"
             android:overScrollMode="never" />
     </com.xapps.media.xmusic.ui.scroll.SpringRefreshLayout>
@@ -40,28 +42,51 @@
         android:orientation="vertical"
         android:layout_gravity="center"
         android:gravity="center_horizontal"
+        android:paddingHorizontal="32dp"
         android:visibility="visible">
         <com.google.android.material.loadingindicator.LoadingIndicator
             android:id="@+id/loading_indicator"
-            android:layout_height="match_parent"
-            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_width="wrap_content"
             android:gravity="center"
             style="@style/Widget.Material3.LoadingIndicator.Contained" />
         <ImageView
             android:id="@+id/empty_picture"
-            android:layout_width="120dp"
-            android:layout_height="120dp"
+            android:layout_width="112dp"
+            android:layout_height="112dp"
             android:src="@drawable/box"
-            android:visibility="invisible"
+            android:visibility="gone"
             app:tint="?colorOutline" />
         <TextView
+            android:id="@+id/empty_title"
             android:layout_height="wrap_content"
             android:layout_width="wrap_content"
-            android:layout_marginTop="25dp"
-            android:text="Nothing to see here"
+            android:layout_marginTop="20dp"
+            android:fontFamily="@font/google_sans_flex"
+            android:text="No artists found"
             android:textSize="22sp"
+            android:textStyle="bold"
             android:textColor="?colorOnSurface"
-            android:visibility="invisible" />
+            android:visibility="gone" />
+        <TextView
+            android:id="@+id/empty_subtitle"
+            android:layout_height="wrap_content"
+            android:layout_width="wrap_content"
+            android:layout_marginTop="6dp"
+            android:fontFamily="@font/google_sans_flex"
+            android:gravity="center"
+            android:text="Add audio files to your device and refresh"
+            android:textSize="14sp"
+            android:textColor="?colorOutline"
+            android:visibility="gone" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/empty_refresh_button"
+            style="@style/Widget.Material3Expressive.Button.TonalButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Refresh"
+            android:visibility="gone" />
     </LinearLayout>
     <FrameLayout
         android:id="@+id/blocking_overlay"
