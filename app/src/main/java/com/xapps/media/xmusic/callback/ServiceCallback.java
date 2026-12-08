@@ -16,7 +16,7 @@ import androidx.media3.session.MediaSession;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
+import com.xapps.media.xmusic.models.*;
 
 public interface ServiceCallback {
 

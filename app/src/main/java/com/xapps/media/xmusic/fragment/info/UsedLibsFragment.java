@@ -2,19 +2,16 @@ package com.xapps.media.xmusic.fragment.info;
 
 import com.xapps.media.xmusic.fragment.base.*;
 
-import android.graphics.Bitmap;
-import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.*;
-import android.widget.ImageView;
 import androidx.activity.BackEventCompat;
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.*;
-import androidx.coordinatorlayout.widget.CoordinatorLayout;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.ViewKt;
 import androidx.fragment.app.Fragment;

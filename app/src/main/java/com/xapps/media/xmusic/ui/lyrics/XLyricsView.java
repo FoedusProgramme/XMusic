@@ -1,4 +1,5 @@
 package com.xapps.media.xmusic.ui.lyrics;
+import com.xapps.media.xmusic.data.DataManager;
 import com.xapps.media.xmusic.ui.scroll.*;
 
 import android.animation.Animator;

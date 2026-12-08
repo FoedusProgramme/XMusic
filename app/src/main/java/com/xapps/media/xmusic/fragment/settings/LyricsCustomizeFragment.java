@@ -1,7 +1,6 @@
 package com.xapps.media.xmusic.fragment.settings;
 import com.xapps.media.xmusic.fragment.base.*;
 import com.xapps.media.xmusic.fragment.main.*;
-import com.xapps.media.xmusic.fragment.settings.*;
 import com.xapps.media.xmusic.fragment.info.*;
 import com.xapps.media.xmusic.ui.widget.*;
 import com.xapps.media.xmusic.ui.lyrics.*;
@@ -13,7 +12,6 @@ import com.xapps.media.xmusic.models.*;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
-import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
 
@@ -28,6 +26,7 @@ import com.xapps.media.xmusic.models.SettingsItem;
 import com.xapps.media.xmusic.data.DataManager;
 import com.xapps.media.xmusic.utils.XUtils;
 
+import java.text.MessageFormat;
 import java.util.ArrayList;
 import java.util.List;
 

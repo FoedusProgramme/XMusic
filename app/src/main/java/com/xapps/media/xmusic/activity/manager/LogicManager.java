@@ -4,6 +4,7 @@ import static com.google.android.material.slider.LabelFormatter.LABEL_GONE;
 
 import android.annotation.SuppressLint;
 import android.content.ComponentName;
+import android.content.res.ColorStateList;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
@@ -16,6 +17,7 @@ import androidx.activity.BackEventCompat;
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.annotation.OptIn;
+import androidx.core.graphics.ColorUtils;
 import androidx.core.view.ViewKt;
 import androidx.fragment.app.FragmentActivity;
 import androidx.media3.common.MediaItem;
@@ -37,9 +39,14 @@ import com.xapps.media.xmusic.activity.RootActivity;
 import com.xapps.media.xmusic.activity.controller.ActivityMediaController;
 import com.xapps.media.xmusic.callback.CallbackInterface;
 import com.xapps.media.xmusic.data.DataManager;
+import com.xapps.media.xmusic.data.LiveColors;
 import com.xapps.media.xmusic.data.RuntimeData;
 import com.xapps.media.xmusic.databinding.ActivityRootBinding;
-import com.xapps.media.xmusic.databinding.LayoutSpeedTempoSheetBinding;
+import com.xapps.media.xmusic.databinding.LayoutSpeedPitchSheetBinding;
+import com.xapps.media.xmusic.models.Song;
+import com.xapps.media.xmusic.service.manager.ExoPlayerManager;
+import com.xapps.media.xmusic.ui.queue.PlayQueueSheet;
+import com.xapps.media.xmusic.utils.MaterialColorUtils;
 
 import java.util.Locale;
 
