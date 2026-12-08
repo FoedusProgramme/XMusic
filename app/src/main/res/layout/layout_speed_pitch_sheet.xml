@@ -10,6 +10,7 @@
     android:padding="8dp">
 
     <com.google.android.material.bottomsheet.BottomSheetDragHandleView
+        android:id="@+id/drag_handle"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content" />
 
@@ -20,7 +21,7 @@
         android:layout_marginStart="8dp"
         android:layout_marginBottom="16dp"
         android:gravity="start"
-        android:text="@string/bs_playback_speed_tempo_title"
+        android:text="@string/bs_playback_speed_pitch_title"
         android:textColor="?colorPrimary"
         android:textSize="34sp"
         android:textStyle="bold" />
@@ -60,6 +61,7 @@
                         android:orientation="horizontal">
 
                         <TextView
+                            android:id="@+id/speed_label"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
@@ -85,7 +87,7 @@
                         android:layout_marginHorizontal="8dp"
                         android:layout_marginTop="8dp"
                         android:valueFrom="0.25"
-                        android:valueTo="4.0"
+                        android:valueTo="2.0"
                         android:value="1.0"
                         android:stepSize="0.01"
                         app:tickVisible="false"
@@ -97,6 +99,7 @@
                         android:layout_marginHorizontal="16dp">
 
                         <com.google.android.material.textview.MaterialTextView
+                            android:id="@+id/speed_min_label"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_alignParentStart="true"
@@ -105,10 +108,11 @@
                             android:textColor="?colorOutline" />
 
                         <com.google.android.material.textview.MaterialTextView
+                            android:id="@+id/speed_max_label"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_alignParentEnd="true"
-                            android:text="4.00x"
+                            android:text="2.00x"
                             android:textAppearance="?attr/textAppearanceBodySmall"
                             android:textColor="?colorOutline" />
                     </RelativeLayout>
@@ -182,7 +186,7 @@
                 </LinearLayout>
 
                 <LinearLayout
-                    android:id="@+id/tempo_card"
+                    android:id="@+id/pitch_card"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginBottom="8dp"
@@ -202,16 +206,17 @@
                         android:orientation="horizontal">
 
                         <TextView
+                            android:id="@+id/pitch_label"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="Tempo"
+                            android:text="Pitch"
                             android:textColor="?colorOnSurface"
                             android:textSize="18sp"
                             android:textStyle="bold" />
 
                         <TextView
-                            android:id="@+id/tempo_value_text"
+                            android:id="@+id/pitch_value_text"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="1.00x"
@@ -221,13 +226,13 @@
                     </LinearLayout>
 
                     <com.google.android.material.slider.Slider
-                        android:id="@+id/tempo_slider"
+                        android:id="@+id/pitch_slider"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginHorizontal="8dp"
                         android:layout_marginTop="8dp"
                         android:valueFrom="0.25"
-                        android:valueTo="4.0"
+                        android:valueTo="2.0"
                         android:value="1.0"
                         android:stepSize="0.01"
                         app:tickVisible="false"
@@ -239,6 +244,7 @@
                         android:layout_marginHorizontal="16dp">
 
                         <com.google.android.material.textview.MaterialTextView
+                            android:id="@+id/pitch_min_label"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_alignParentStart="true"
@@ -247,16 +253,17 @@
                             android:textColor="?colorOutline" />
 
                         <com.google.android.material.textview.MaterialTextView
+                            android:id="@+id/pitch_max_label"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_alignParentEnd="true"
-                            android:text="4.00x"
+                            android:text="2.00x"
                             android:textAppearance="?attr/textAppearanceBodySmall"
                             android:textColor="?colorOutline" />
                     </RelativeLayout>
 
                     <HorizontalScrollView
-                        android:id="@+id/tempo_presets_container"
+                        android:id="@+id/pitch_presets_container"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
@@ -273,7 +280,7 @@
                             android:orientation="horizontal">
 
                             <com.google.android.material.button.MaterialButton
-                                android:id="@+id/btn_tempo_05"
+                                android:id="@+id/btn_pitch_05"
                                 style="@style/Widget.Material3.Button.TonalButton"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
@@ -281,7 +288,7 @@
                                 android:text="0.5x" />
 
                             <com.google.android.material.button.MaterialButton
-                                android:id="@+id/btn_tempo_075"
+                                android:id="@+id/btn_pitch_075"
                                 style="@style/Widget.Material3.Button.TonalButton"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
@@ -289,7 +296,7 @@
                                 android:text="0.75x" />
 
                             <com.google.android.material.button.MaterialButton
-                                android:id="@+id/btn_tempo_10"
+                                android:id="@+id/btn_pitch_10"
                                 style="@style/Widget.Material3.Button.TonalButton"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
@@ -297,7 +304,7 @@
                                 android:text="1.0x" />
 
                             <com.google.android.material.button.MaterialButton
-                                android:id="@+id/btn_tempo_125"
+                                android:id="@+id/btn_pitch_125"
                                 style="@style/Widget.Material3.Button.TonalButton"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
@@ -305,7 +312,7 @@
                                 android:text="1.25x" />
 
                             <com.google.android.material.button.MaterialButton
-                                android:id="@+id/btn_tempo_15"
+                                android:id="@+id/btn_pitch_15"
                                 style="@style/Widget.Material3.Button.TonalButton"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
@@ -313,7 +320,7 @@
                                 android:text="1.5x" />
 
                             <com.google.android.material.button.MaterialButton
-                                android:id="@+id/btn_tempo_20"
+                                android:id="@+id/btn_pitch_20"
                                 style="@style/Widget.Material3.Button.TonalButton"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
@@ -341,18 +348,20 @@
                         android:orientation="vertical">
 
                         <TextView
+                            android:id="@+id/lock_label"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Lock Speed &amp; Tempo"
+                            android:text="Lock Speed &amp; Pitch"
                             android:textColor="?colorOnSurface"
                             android:textSize="16sp"
                             android:textStyle="bold" />
 
                         <TextView
+                            android:id="@+id/lock_subtitle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Changing speed will also change tempo"
+                            android:text="Changing speed will also change pitch"
                             android:textColor="?colorOutline"
                             android:textSize="12sp" />
                     </LinearLayout>

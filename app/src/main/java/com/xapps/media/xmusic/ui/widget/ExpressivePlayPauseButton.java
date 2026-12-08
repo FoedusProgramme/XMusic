@@ -71,6 +71,7 @@ public class ExpressivePlayPauseButton extends LinearLayout {
     private boolean interactionLocked = false;
 
     private ImageView image;
+    private PlayPauseMorphDrawable playPauseDrawable;
 
     private OnClickListener extraClickListener;
 
@@ -129,6 +130,11 @@ public class ExpressivePlayPauseButton extends LinearLayout {
         int p = XUtils.convertToPx(context, 20f);
         image.setPadding(p, p, p, p);
 
+        playPauseDrawable = new PlayPauseMorphDrawable(context, 1.75f, 5.45f, 1.75f);
+        playPauseDrawable.setAnimationDuration(Math.min(morphDuration, 400L));
+        playPauseDrawable.setTint(avdColor);
+        image.setImageDrawable(playPauseDrawable);
+
         addView(image);
 
         setOnClickListener(v -> {
@@ -144,16 +150,15 @@ public class ExpressivePlayPauseButton extends LinearLayout {
                 }
             }
             if (isAnimating) {
-                image.setImageDrawable(newAvd(R.drawable.resume_avd));
-                ((AnimatedVectorDrawable) image.getDrawable()).start();
+                playPauseDrawable.setPlaying(true, true);
                 startRotation();
             } else {
-                image.setImageDrawable(newAvd(R.drawable.pause_avd));
-                ((AnimatedVectorDrawable) image.getDrawable()).start();
+                playPauseDrawable.setPlaying(false, true);
                 stopRotation();
             }
             if (extraClickListener != null) extraClickListener.onClick(this);
         });
+        playPauseDrawable.setPlaying(true, false);
         forcePlayState();
     }
 
@@ -242,21 +247,23 @@ public class ExpressivePlayPauseButton extends LinearLayout {
     }
 
     public void stopAnimation() {
+        if (playPauseDrawable != null) {
+            playPauseDrawable.setPlaying(false, isLaidOut());
+        }
         if (!isAnimating) return;
         isAnimating = false;
         stopRotation();
-        morphTo(defaultStartShape);
-        image.setImageDrawable(newAvd(R.drawable.pause_avd));
-        ((AnimatedVectorDrawable) image.getDrawable()).start();
+        morphTo(defaultStartShape, true);
     }
 
     public void startAnimation() {
+        if (playPauseDrawable != null) {
+            playPauseDrawable.setPlaying(true, isLaidOut());
+        }
         if (isAnimating) return;
         isAnimating = true;
         startRotation();
-        morphTo(defaultEndShape);
-        image.setImageDrawable(newAvd(R.drawable.resume_avd));
-        ((AnimatedVectorDrawable) image.getDrawable()).start();
+        morphTo(defaultEndShape, true);
     }
 
     @Override
@@ -312,12 +319,12 @@ public class ExpressivePlayPauseButton extends LinearLayout {
         if (!force && isMorphing) return;
         if (shape < 0 || shape >= SHAPES.length) return;
 
+        if (animator != null) animator.cancel();
+
         targetShape = shape;
         updateActiveMorph();
         progress = 0f;
         isMorphing = true;
-
-        if (animator != null) animator.cancel();
 
         animator = ValueAnimator.ofFloat(0f, 1f);
         animator.setDuration(morphDuration);
@@ -327,11 +334,15 @@ public class ExpressivePlayPauseButton extends LinearLayout {
         });
 
         animator.addListener(new Animator.AnimatorListener() {
+            private boolean canceled = false;
+
             @Override
             public void onAnimationEnd(Animator a) {
-                currentShape = targetShape;
-                updateActiveMorph();
-                progress = 1f;
+                if (!canceled) {
+                    currentShape = targetShape;
+                    updateActiveMorph();
+                    progress = 1f;
+                }
                 isMorphing = false;
                 invalidate();
             }
@@ -341,6 +352,7 @@ public class ExpressivePlayPauseButton extends LinearLayout {
 
             @Override
             public void onAnimationCancel(Animator a) {
+                canceled = true;
                 isMorphing = false;
             }
 
@@ -355,20 +367,20 @@ public class ExpressivePlayPauseButton extends LinearLayout {
         isAnimating = true;
         startRotation();
         morphTo(defaultEndShape, true);
-
-        image.setImageDrawable(newAvd(R.drawable.resume_avd));
-        AnimatedVectorDrawable avd = (AnimatedVectorDrawable) image.getDrawable();
-        if (avd != null) avd.start();
+        if (playPauseDrawable != null) {
+            playPauseDrawable.setPlaying(true, isLaidOut());
+            if (image != null) image.invalidate();
+        }
     }
 
     public void forcePauseState() {
         isAnimating = false;
         stopRotation();
         morphTo(defaultStartShape, true);
-
-        image.setImageDrawable(newAvd(R.drawable.pause_avd));
-        AnimatedVectorDrawable avd = (AnimatedVectorDrawable) image.getDrawable();
-        if (avd != null) avd.start();
+        if (playPauseDrawable != null) {
+            playPauseDrawable.setPlaying(false, isLaidOut());
+            if (image != null) image.invalidate();
+        }
     }
 
     public void setTargetShape(int shape) {
@@ -447,7 +459,12 @@ public class ExpressivePlayPauseButton extends LinearLayout {
         return isAnimating;
     }
 
-    public void setMorphDuration(long ms) { morphDuration = Math.max(ms, 0); }
+    public void setMorphDuration(long ms) {
+        morphDuration = Math.max(ms, 0);
+        if (playPauseDrawable != null) {
+            playPauseDrawable.setAnimationDuration(morphDuration == 0 ? 0 : Math.min(morphDuration, 400L));
+        }
+    }
 
     public void setShapeColor(int color) {
         indicatorColor = color;
@@ -456,8 +473,7 @@ public class ExpressivePlayPauseButton extends LinearLayout {
 
     public void setIconColor(int color) {
         avdColor = color;
-        Drawable d = image.getDrawable();
-        if (d != null) d.setTint(color);
+        if (playPauseDrawable != null) playPauseDrawable.setTint(color);
     }
 
     public int getShapeColor() {
@@ -466,15 +482,6 @@ public class ExpressivePlayPauseButton extends LinearLayout {
 
     public int getIconColor() {
         return avdColor;
-    }
-
-    private AnimatedVectorDrawable newAvd(int resId) {
-        Drawable d = ContextCompat.getDrawable(getContext(), resId);
-        if (!(d instanceof AnimatedVectorDrawable)) return null;
-
-        AnimatedVectorDrawable avd = (AnimatedVectorDrawable) d.mutate();
-        avd.setTint(avdColor);
-        return avd;
     }
 
     public void reloadShapes() {
@@ -503,5 +510,6 @@ public class ExpressivePlayPauseButton extends LinearLayout {
         if (rotateAnimator != null) rotateAnimator.cancel();
         if (snapAnimator != null) snapAnimator.cancel();
         if (scaleAnim != null) scaleAnim.cancel();
+        if (playPauseDrawable != null) playPauseDrawable.cancelAnimation();
     }
 }
