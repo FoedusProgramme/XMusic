@@ -23,8 +23,9 @@ android {
         applicationId = "com.xapps.media.xmusic"
         minSdk = 26
         targetSdk = 37
-        versionCode = 40
-        versionName = '0.40 Alpha'
+        versionCode = 50
+        versionName = '0.50'
+        versionNameSuffix = 'Alpha'
     }
 
     buildFeatures {
