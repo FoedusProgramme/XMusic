@@ -15,7 +15,7 @@ public final class CallbackInterface {
 
     private static ActivityCallback activityCallback;
     private static ServiceCallback serviceCallback;
-    private static FragmentCallback songsFragmentCallback, searchFragmentCallback, settingsFragmentCallback, subFragmentCallback;
+    private static FragmentCallback songsFragmentCallback, searchFragmentCallback, settingsFragmentCallback, artistsFragmentCallback, subFragmentCallback;
 
     private CallbackInterface() {
     }
@@ -136,5 +136,19 @@ public final class CallbackInterface {
 
     public static ServiceCallback service() {
         return serviceCallback;
+    }
+
+    public static void setArtistsFragCallback(FragmentCallback callback) {
+        artistsFragmentCallback = callback;
+    }
+
+    public static void clearArtistsFragCallback(FragmentCallback callback) {
+        if (artistsFragmentCallback == callback) {
+            artistsFragmentCallback = null;
+        }
+    }
+
+    public static FragmentCallback artistsFrag() {
+        return artistsFragmentCallback;
     }
 }

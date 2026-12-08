@@ -103,13 +103,29 @@ public class UIManager implements PlaybackControlListener {
 
     private boolean shuffleEnabled;
 
-    private Map<String, Integer> effectiveOldColors = new HashMap<>();
+    private Scheme effectiveOldColors;
 
     private boolean isDataSaved = false;
     private int savedLayoutState = 6;
     private boolean savedBnvHidden = false;
     private int savedLastPosition = 0;
     private int savedBnvPosition = R.id.menuHomeFragment;
+    private Runnable liveColorsUpdateListener;
+    private Runnable queueOrderChangedListener;
+
+    public void setLiveColorsUpdateListener(@androidx.annotation.Nullable Runnable listener) {
+        this.liveColorsUpdateListener = listener;
+    }
+
+    public void setQueueOrderChangedListener(@androidx.annotation.Nullable Runnable listener) {
+        this.queueOrderChangedListener = listener;
+    }
+
+    public void notifyQueueOrderChanged() {
+        if (queueOrderChangedListener != null) {
+            queueOrderChangedListener.run();
+        }
+    }
 
     public UIManager(RootActivity activity, android.os.Bundle savedInstanceState) {
         this.activity = activity;
@@ -187,6 +203,7 @@ public class UIManager implements PlaybackControlListener {
 
     private void setupColors() {
         binding.rootCard.setCardBackgroundColor(MaterialColorUtils.colorSurfaceContainer);
+        binding.detailsCard.setCardBackgroundColor(MaterialColorUtils.colorSurfaceContainer);
         binding.miniPlayer.setSheetBackgroundColor(MaterialColorUtils.colorSurfaceContainer);
 
         binding.bottomNavigation.setBackground(new ColorDrawable(MaterialColorUtils.colorSurface));
@@ -318,6 +335,8 @@ public class UIManager implements PlaybackControlListener {
                         binding.searchCard, 0, 0, 0, playerNeededMargin, duration, interpolator);
                 XUtils.animateMarginsTo(
                         binding.settingsCard, 0, 0, 0, playerNeededMargin, duration, interpolator);
+                XUtils.animateMarginsTo(
+                        binding.detailsHost, 0, 0, 0, playerNeededMargin, duration, interpolator);
                 break;
 
             case LAYOUT_STATE_EXPOSE_BNV:
@@ -330,6 +349,8 @@ public class UIManager implements PlaybackControlListener {
                         binding.searchCard, 0, 0, 0, bnvNeededMargin, duration, interpolator);
                 XUtils.animateMarginsTo(
                         binding.settingsCard, 0, 0, 0, bnvNeededMargin, duration, interpolator);
+                XUtils.animateMarginsTo(
+                        binding.detailsHost, 0, 0, 0, bnvNeededMargin, duration, interpolator);
                 break;
 
             case LAYOUT_STATE_FULL:
@@ -339,6 +360,7 @@ public class UIManager implements PlaybackControlListener {
                 XUtils.animateMarginsTo(binding.rootCard, 0, 0, 0, 0, duration, interpolator);
                 XUtils.animateMarginsTo(binding.searchCard, 0, 0, 0, 0, duration, interpolator);
                 XUtils.animateMarginsTo(binding.settingsCard, 0, 0, 0, 0, duration, interpolator);
+                XUtils.animateMarginsTo(binding.detailsHost, 0, 0, 0, 0, duration, interpolator);
                 break;
 
             case LAYOUT_STATE_EXPOSE_FULL:
@@ -363,6 +385,14 @@ public class UIManager implements PlaybackControlListener {
                         interpolator);
                 XUtils.animateMarginsTo(
                         binding.settingsCard,
+                        0,
+                        0,
+                        0,
+                        playerNeededMargin,
+                        duration,
+                        interpolator);
+                XUtils.animateMarginsTo(
+                        binding.detailsHost,
                         0,
                         0,
                         0,
@@ -400,6 +430,14 @@ public class UIManager implements PlaybackControlListener {
                         bnvNeededMargin,
                         duration,
                         interpolator);
+                XUtils.animateMarginsTo(
+                        binding.detailsHost,
+                        0,
+                        0,
+                        0,
+                        bnvNeededMargin,
+                        duration,
+                        interpolator);
                 break;
 
             case LAYOUT_STATE_EXPOSE_PLAYER_ONLY:
@@ -430,6 +468,14 @@ public class UIManager implements PlaybackControlListener {
                         playerDockedNeededMargin,
                         duration,
                         interpolator);
+                XUtils.animateMarginsTo(
+                        binding.detailsHost,
+                        0,
+                        0,
+                        0,
+                        playerDockedNeededMargin,
+                        duration,
+                        interpolator);
                 dockPlayerInternal(true, animate);
                 break;
 
@@ -443,6 +489,8 @@ public class UIManager implements PlaybackControlListener {
                         binding.searchCard, 0, 0, 0, 0, duration, interpolator);
                 XUtils.animateMarginsTo(
                         binding.settingsCard, 0, 0, 0, 0, duration, interpolator);
+                XUtils.animateMarginsTo(
+                        binding.detailsHost, 0, 0, 0, 0, duration, interpolator);
                 break;
 
             case LAYOUT_STATE_EXPOSE_PLAYER_TABS:
@@ -467,6 +515,14 @@ public class UIManager implements PlaybackControlListener {
                         interpolator);
                 XUtils.animateMarginsTo(
                         binding.settingsCard,
+                        0,
+                        0,
+                        0,
+                        playerDockedNeededMargin,
+                        duration,
+                        interpolator);
+                XUtils.animateMarginsTo(
+                        binding.detailsHost,
                         0,
                         0,
                         0,
@@ -649,6 +705,7 @@ public class UIManager implements PlaybackControlListener {
         } else {
             binding.expandedPlayer.toggleView.forcePauseState();
         }
+        binding.collapsedPlayer.action.setPlaying(isPlaying, false);
         
         if (binding.miniPlayer.getState() == ExpressiveBottomSheet.STATE_HIDDEN) hideComponents(false, bnvHidden, tabsHidden, "null (UIManager)");
     }
@@ -677,34 +734,36 @@ public class UIManager implements PlaybackControlListener {
     // PLAYER ANIMATION AND UPDATES LOGIC -------------
 
     public void updateColors() {
-        if (CoverArtThemeExtractor.lightColors == null && CoverArtThemeExtractor.darkColors == null) {
+        if (!RuntimeData.hasCoverColors) {
             return;
         }
 
-        Map<String, Integer> colors = XUtils.isDarkMode(activity) ? CoverArtThemeExtractor.darkColors : CoverArtThemeExtractor.lightColors;
-        Map<String, Integer> oldColors = XUtils.isDarkMode(activity) ? CoverArtThemeExtractor.oldDarkColors : CoverArtThemeExtractor.oldLightColors;
+        Scheme colors = XUtils.isDarkMode(activity) ? RuntimeData.darkColors : RuntimeData.lightColors;
+        Scheme oldColors = XUtils.isDarkMode(activity) ? RuntimeData.oldDarkColors : RuntimeData.oldLightColors;
+        if (colors == null) return;
+        if (oldColors == null) oldColors = colors;
 
-        effectiveOldColors = new HashMap<>(oldColors);
+        effectiveOldColors = oldColors;
 
         boolean hasLive = LiveColors.primary != 0;
-        int onTertiary = colors.get("onTertiary");
-        int tertiary = colors.get("tertiary");
-        int oldOnTertiary = hasLive ? LiveColors.onTertiary : effectiveOldColors.get("onTertiary");
-        int oldTertiary = hasLive ? LiveColors.tertiary : effectiveOldColors.get("tertiary");
-        int surface = isOledTheme ? 0xff000000 : colors.get("surface");
-        int oldSurface = isOledTheme ? 0xff000000 : (hasLive ? LiveColors.surface : effectiveOldColors.get("surface"));
-        int surfaceContainer = isOledTheme ? 0xff050505 : colors.get("surfaceContainer");
-        int oldSurfaceContainer = isOledTheme ? 0xff050505 : (hasLive ? LiveColors.surfaceContainer : effectiveOldColors.get("surfaceContainer"));
-        int outline = colors.get("outline");
-        int oldOutline = hasLive ? LiveColors.outline : effectiveOldColors.get("outline");
-        int primary = colors.get("primary");
-        int oldPrimary = hasLive ? LiveColors.primary : effectiveOldColors.get("primary");
-        int onPrimary = colors.get("onPrimary");
-        int oldOnPrimary = hasLive ? LiveColors.onPrimary : effectiveOldColors.get("onPrimary");
-        int onSurfaceContainer = isOledTheme ? colors.get("onSurface") : colors.get("onSurfaceContainer");
-        int oldOnSurfaceContainer = isOledTheme ? (hasLive ? LiveColors.onSurface : effectiveOldColors.get("onSurface")) : (hasLive ? LiveColors.onSurfaceContainer : effectiveOldColors.get("onSurfaceContainer"));
-        int onSurface = colors.get("onSurface");
-        int oldOnSurface = hasLive ? LiveColors.onSurface : effectiveOldColors.get("onSurface");
+        int onTertiary = colors.colorOnTertiary;
+        int tertiary = colors.colorTertiary;
+        int oldOnTertiary = hasLive ? LiveColors.onTertiary : effectiveOldColors.colorOnTertiary;
+        int oldTertiary = hasLive ? LiveColors.tertiary : effectiveOldColors.colorTertiary;
+        int surface = isOledTheme ? 0xff000000 : colors.colorSurface;
+        int oldSurface = isOledTheme ? 0xff000000 : (hasLive ? LiveColors.surface : effectiveOldColors.colorSurface);
+        int surfaceContainer = isOledTheme ? 0xff050505 : colors.colorSurfaceContainer;
+        int oldSurfaceContainer = isOledTheme ? 0xff050505 : (hasLive ? LiveColors.surfaceContainer : effectiveOldColors.colorSurfaceContainer);
+        int outline = colors.colorOutline;
+        int oldOutline = hasLive ? LiveColors.outline : effectiveOldColors.colorOutline;
+        int primary = colors.colorPrimary;
+        int oldPrimary = hasLive ? LiveColors.primary : effectiveOldColors.colorPrimary;
+        int onPrimary = colors.colorOnPrimary;
+        int oldOnPrimary = hasLive ? LiveColors.onPrimary : effectiveOldColors.colorOnPrimary;
+        int onSurfaceContainer = isOledTheme ? colors.colorOnSurface : colors.colorOnSurfaceContainer;
+        int oldOnSurfaceContainer = isOledTheme ? (hasLive ? LiveColors.onSurface : effectiveOldColors.colorOnSurface) : (hasLive ? LiveColors.onSurfaceContainer : effectiveOldColors.colorOnSurfaceContainer);
+        int onSurface = colors.colorOnSurface;
+        int oldOnSurface = hasLive ? LiveColors.onSurface : effectiveOldColors.colorOnSurface;
 
         int[][] states = new int[][] {
                 new int[] { android.R.attr.state_checked },
@@ -822,6 +881,9 @@ public class UIManager implements PlaybackControlListener {
             binding.expandedPlayer.currentDurationText.setTextColor(iosc);
             binding.expandedPlayer.totalDurationText.setTextColor(iosc);
             binding.expandedPlayer.songInfoText.setTextColor(iosc);
+            if (liveColorsUpdateListener != null) {
+                liveColorsUpdateListener.run();
+            }
         });
         va.addListener(new AnimatorListenerAdapter() {
             private boolean canceled;
@@ -834,7 +896,10 @@ public class UIManager implements PlaybackControlListener {
             @Override
             public void onAnimationEnd(Animator animation) {
                 if (!canceled) {
-                    effectiveOldColors = new HashMap<>(colors);
+                    effectiveOldColors = colors;
+                    if (liveColorsUpdateListener != null) {
+                        liveColorsUpdateListener.run();
+                    }
                 }
             }
         });
@@ -846,19 +911,75 @@ public class UIManager implements PlaybackControlListener {
         va.start();
     }
 
+    private boolean hasActiveMedia() {
+        return (activity.getController() != null && activity.getController().getMediaItemCount() > 0)
+                || (CallbackInterface.service() != null && CallbackInterface.service().isAnythingPlaying());
+    }
+
+    public String resolveActiveSongPath(int pos) {
+        Song song = resolveActiveSong(pos);
+        if (song != null && song.path != null) return song.path;
+        if (activity.getController() != null && activity.getController().getMediaItemCount() > 0) {
+            int targetPos = pos;
+            if (targetPos == -1) targetPos = activity.getController().getCurrentMediaItemIndex();
+            if (targetPos >= 0 && targetPos < activity.getController().getMediaItemCount()) {
+                androidx.media3.common.MediaItem item = activity.getController().getMediaItemAt(targetPos);
+                if (item.mediaId != null && !item.mediaId.isEmpty()) return item.mediaId;
+                if (item.localConfiguration != null && item.localConfiguration.uri != null) {
+                    return item.localConfiguration.uri.getPath();
+                }
+            }
+        }
+        return null;
+    }
+
+    private Song resolveActiveSong(int pos) {
+        if (!hasActiveMedia()) return null;
+        int targetPos = pos;
+        if (targetPos == -1) {
+            if (activity.getController() != null && activity.getController().getMediaItemCount() > 0) {
+                targetPos = activity.getController().getCurrentMediaItemIndex();
+            } else if (CallbackInterface.service() != null && CallbackInterface.service().isAnythingPlaying()) {
+                targetPos = CallbackInterface.service().getCurrentPosition();
+            }
+        }
+        if (targetPos < 0) return null;
+        if (CallbackInterface.service() != null) {
+            Song active = CallbackInterface.service().getSongAt(targetPos);
+            if (active != null) return active;
+        }
+        if (activity.getController() != null && targetPos < activity.getController().getMediaItemCount()) {
+            androidx.media3.common.MediaItem item = activity.getController().getMediaItemAt(targetPos);
+            String mediaPath = item.mediaId;
+            if ((mediaPath == null || mediaPath.isEmpty()) && item.localConfiguration != null && item.localConfiguration.uri != null) {
+                mediaPath = item.localConfiguration.uri.getPath();
+            }
+            if (mediaPath != null && RuntimeData.songs != null) {
+                for (Song s : RuntimeData.songs) {
+                    if (Objects.equals(s.path, mediaPath)) return s;
+                }
+            }
+        }
+        return null;
+    }
+
     public void updateContent(int position, boolean isResuming) {
         restoreRepeatButton();
         restoreShuffleButton();
+        if (position == -1 && !hasActiveMedia()) {
+            return;
+        }
         if (position == -1) {
-            if (activity.getController() != null) {
+            if (activity.getController() != null && activity.getController().getMediaItemCount() > 0) {
                 position = activity.getController().getCurrentMediaItemIndex();
             } else if (CallbackInterface.service() != null) {
                 position = CallbackInterface.service().getCurrentPosition();
             }
         }
         syncPlayerUI(position, isResuming);
-        if (position >= 0 && RuntimeData.songs != null && !RuntimeData.songs.isEmpty() && position < RuntimeData.songs.size()) {
-            loadLyrics(RuntimeData.songs.get(position).path);
+        String songPath = resolveActiveSongPath(position);
+        if (songPath != null && !songPath.isEmpty()) {
+            loadLyrics(songPath);
         }
         if (isResuming) {
             boolean isPlaying = (activity.getController() != null && activity.getController().isPlaying())
@@ -867,16 +988,17 @@ public class UIManager implements PlaybackControlListener {
                 binding.expandedPlayer.toggleView.forcePlayState();
             else
                 binding.expandedPlayer.toggleView.forcePauseState();
+            binding.collapsedPlayer.action.setPlaying(isPlaying, false);
         }
     }
 
     public void syncPlayerUI(int position, boolean isResuming) {
         updateMaxValue(position, isResuming);
         updateCoverPager(position);
-        boolean hasSong = RuntimeData.songs != null && !RuntimeData.songs.isEmpty() && position >= 0 && position < RuntimeData.songs.size();
-        if (hasSong) {
-            binding.collapsedPlayer.title.setText(RuntimeData.songs.get(position).title);
-            binding.collapsedPlayer.subtitle.setText(RuntimeData.songs.get(position).artist);
+        Song activeSong = resolveActiveSong(position);
+        if (activeSong != null) {
+            binding.collapsedPlayer.title.setText(activeSong.title);
+            binding.collapsedPlayer.subtitle.setText(activeSong.artist);
         } else if (activity.getController() != null && activity.getController().getCurrentMediaItem() != null) {
             androidx.media3.common.MediaMetadata metadata = activity.getController().getCurrentMediaItem().mediaMetadata;
             if (metadata != null) {
@@ -906,16 +1028,9 @@ public class UIManager implements PlaybackControlListener {
     }
 
     public void updateMaxValue(int pos, boolean isRestoring) {
-        int targetPos = pos;
-        if (targetPos == -1) {
-            if (activity.getController() != null) {
-                targetPos = activity.getController().getCurrentMediaItemIndex();
-            } else if (CallbackInterface.service() != null) {
-                targetPos = CallbackInterface.service().getCurrentPosition();
-            }
-        }
-        if (RuntimeData.songs != null && !RuntimeData.songs.isEmpty() && targetPos >= 0 && targetPos < RuntimeData.songs.size()) {
-            int max = (int) RuntimeData.songs.get(targetPos).duration;
+        Song activeSong = resolveActiveSong(pos);
+        if (activeSong != null && activeSong.duration > 0) {
+            int max = (int) activeSong.duration;
             binding.expandedPlayer.songSeekbar.setMax(max);
             binding.collapsedPlayer.musicProgress.setMax(max);
             return;
@@ -928,19 +1043,15 @@ public class UIManager implements PlaybackControlListener {
     }
 
     public void updateTexts(int pos, boolean isRestoring) {
-        int targetPos = pos;
-        if (targetPos == -1) {
-            if (activity.getController() != null) {
-                targetPos = activity.getController().getCurrentMediaItemIndex();
-            } else if (CallbackInterface.service() != null) {
-                targetPos = CallbackInterface.service().getCurrentPosition();
+        Song activeSong = resolveActiveSong(pos);
+        if (activeSong != null) {
+            if (activeSong.duration > 0) {
+                binding.expandedPlayer.totalDurationText.setText(activeSong.getFormattedDuration());
+            } else if (activity.getController() != null && activity.getController().getDuration() > 0) {
+                binding.expandedPlayer.totalDurationText.setText(XUtils.millisecondsToDuration(activity.getController().getDuration()));
             }
-        }
-        if (RuntimeData.songs != null && !RuntimeData.songs.isEmpty() && targetPos >= 0 && targetPos < RuntimeData.songs.size()) {
-            binding.expandedPlayer.totalDurationText.setText(
-                    RuntimeData.songs.get(targetPos).getFormattedDuration());
-            binding.expandedPlayer.artistBigTitle.setText(RuntimeData.songs.get(targetPos).artist);
-            binding.expandedPlayer.songBigTitle.setText(RuntimeData.songs.get(targetPos).title);
+            binding.expandedPlayer.artistBigTitle.setText(activeSong.artist);
+            binding.expandedPlayer.songBigTitle.setText(activeSong.title);
         } else if (activity.getController() != null && activity.getController().getCurrentMediaItem() != null) {
             androidx.media3.common.MediaMetadata metadata = activity.getController().getCurrentMediaItem().mediaMetadata;
             if (metadata != null) {
@@ -955,23 +1066,8 @@ public class UIManager implements PlaybackControlListener {
     }
 
     private void updateSongInfoLayout(int pos, boolean animate) {
-        if (RuntimeData.songs.isEmpty()) return;
-        int index = -1;
-        if (pos == -1) {
-            if (CallbackInterface.service() != null) {
-                index = CallbackInterface.service().getCurrentPosition();
-                if (index == -1) return;
-            } else {
-                return;
-            }
-        } else {
-            index = pos;
-        }
-        final String path;
-        try {
-            path = RuntimeData.songs.get(index).path;
-        } catch (IndexOutOfBoundsException e) {
-            e.printStackTrace();
+        final String path = resolveActiveSongPath(pos);
+        if (path == null || path.isEmpty()) {
             return;
         }
         final long requestId = ++metadataRequestId;
@@ -1019,11 +1115,16 @@ public class UIManager implements PlaybackControlListener {
     }
 
     private void updateCoverPager(int index) {
-        if (RuntimeData.songs == null || RuntimeData.songs.isEmpty()) return;
         if (activity.isDestroyed() || activity.isFinishing()) return;
-        if (index < 0 || index >= RuntimeData.songs.size()) return;
-        Uri cover = RuntimeData.songs.get(index).getArtworkUri();
-        binding.collapsedPlayer.cover.load(cover);
+        Song activeSong = resolveActiveSong(index);
+        if (activeSong != null) {
+            binding.collapsedPlayer.cover.load(activeSong.getArtworkUri());
+        } else if (activity.getController() != null && activity.getController().getCurrentMediaItem() != null) {
+            androidx.media3.common.MediaMetadata metadata = activity.getController().getCurrentMediaItem().mediaMetadata;
+            if (metadata != null && metadata.artworkUri != null) {
+                binding.collapsedPlayer.cover.load(metadata.artworkUri);
+            }
+        }
     }
 
     public void updateTopProgress(float progress) {
@@ -1065,12 +1166,13 @@ public class UIManager implements PlaybackControlListener {
             if (isAnythingPlaying) {
                 try {
                     int pos = activity.getController() != null ? activity.getController().getCurrentMediaItemIndex() : (CallbackInterface.service() != null ? CallbackInterface.service().getCurrentPosition() : -1);
-                    if (pos >= 0 && RuntimeData.songs != null && !RuntimeData.songs.isEmpty() && pos < RuntimeData.songs.size()) {
-                        loadLyrics(RuntimeData.songs.get(pos).path);
+                    String activePath = resolveActiveSongPath(pos);
+                    if (activePath != null && !activePath.isEmpty()) {
+                        loadLyrics(activePath);
                     }
                     syncPlayerUI(pos, true);
-                    if (CallbackInterface.mlFrag() != null && pos >= 0) CallbackInterface.mlFrag().updateActiveItem(pos);
-                    if (CallbackInterface.srFrag() != null && pos >= 0) CallbackInterface.srFrag().updateActiveItem(pos);
+                    if (CallbackInterface.mlFrag() != null) CallbackInterface.mlFrag().updateActiveSong(activePath);
+                    if (CallbackInterface.srFrag() != null) CallbackInterface.srFrag().updateActiveSong(activePath);
 
                     boolean playing = activity.getController() != null ? activity.getController().isPlaying() : (CallbackInterface.service() != null && CallbackInterface.service().isPlaying());
                     activity.runOnUiThread(() -> {
@@ -1080,7 +1182,7 @@ public class UIManager implements PlaybackControlListener {
                     if (playing) binding.expandedPlayer.toggleView.forcePlayState();
                     else binding.expandedPlayer.toggleView.forcePauseState();
                     binding.expandedPlayer.songSeekbar.setAnimate(playing);
-                    binding.collapsedPlayer.action.setIconResource(playing ? R.drawable.ic_pause : R.drawable.ic_play);
+                    binding.collapsedPlayer.action.setPlaying(playing, false);
                 } catch (Exception e) {
                     Log.e("UIManager", "Error syncing player UI during restore with saved data", e);
                 }
@@ -1100,12 +1202,13 @@ public class UIManager implements PlaybackControlListener {
 
             try {
                 int pos = activity.getController() != null ? activity.getController().getCurrentMediaItemIndex() : (CallbackInterface.service() != null ? CallbackInterface.service().getCurrentPosition() : -1);
-                if (pos >= 0 && RuntimeData.songs != null && !RuntimeData.songs.isEmpty() && pos < RuntimeData.songs.size()) {
-                    loadLyrics(RuntimeData.songs.get(pos).path);
+                String activePath = resolveActiveSongPath(pos);
+                if (activePath != null && !activePath.isEmpty()) {
+                    loadLyrics(activePath);
                 }
                 syncPlayerUI(pos, true);
-                if (CallbackInterface.mlFrag() != null && pos >= 0) CallbackInterface.mlFrag().updateActiveItem(pos);
-                if (CallbackInterface.srFrag() != null && pos >= 0) CallbackInterface.srFrag().updateActiveItem(pos);
+                if (CallbackInterface.mlFrag() != null) CallbackInterface.mlFrag().updateActiveSong(activePath);
+                if (CallbackInterface.srFrag() != null) CallbackInterface.srFrag().updateActiveSong(activePath);
                 boolean playing = activity.getController() != null ? activity.getController().isPlaying() : (CallbackInterface.service() != null && CallbackInterface.service().isPlaying());
                 activity.runOnUiThread(() -> {
                     if (CallbackInterface.mlFrag() != null) CallbackInterface.mlFrag().updateVumeter(playing);
@@ -1114,7 +1217,7 @@ public class UIManager implements PlaybackControlListener {
                 if (playing) binding.expandedPlayer.toggleView.forcePlayState();
                 else binding.expandedPlayer.toggleView.forcePauseState();
                 binding.expandedPlayer.songSeekbar.setAnimate(playing);
-                binding.collapsedPlayer.action.setIconResource(playing ? R.drawable.ic_pause : R.drawable.ic_play);
+                binding.collapsedPlayer.action.setPlaying(playing, false);
             } catch (Exception e) {
                 Log.e("UIManager", "Error syncing player UI during restore from service", e);
             }
@@ -1133,8 +1236,11 @@ public class UIManager implements PlaybackControlListener {
 
     private void restoreShuffleButton() {
         if (activity == null || activity.getController() == null) return;
-        binding.expandedPlayer.shuffleModeButton.setIconResource(activity.getController().getShuffleModeEnabled()? R.drawable.ic_shuffle : R.drawable.ic_shuffle_off);
-        binding.expandedPlayer.shuffleModeButton.setChecked(activity.getController().getShuffleModeEnabled());
+        boolean shuffled = CallbackInterface.service() != null
+                ? CallbackInterface.service().isQueueShuffled()
+                : activity.getController().getShuffleModeEnabled();
+        binding.expandedPlayer.shuffleModeButton.setIconResource(shuffled ? R.drawable.ic_shuffle : R.drawable.ic_shuffle_off);
+        binding.expandedPlayer.shuffleModeButton.setChecked(shuffled);
     }
 
     private void restoreRepeatButton() {
@@ -1230,8 +1336,9 @@ public class UIManager implements PlaybackControlListener {
         binding.gradientView.setVisibility((DataManager.sp.getBoolean("enable_lyrics_gradient", false) && !isOledTheme )? View.VISIBLE : View.GONE);
         binding.lyricsView.setEnableBlurs(DataManager.getLyricsBlurState());
         binding.lyricsView.setUseSystemFont(DataManager.getUseLyricsSystemFont());
-        updateFontConfig();
         binding.lyricsView.setTextSize((float) DataManager.getLyricsSize());
+        binding.lyricsView.setLyricsOffset(DataManager.getLyricsOffset());
+        updateFontConfig();
     }
 
     public void updateFontConfig() {
@@ -1264,7 +1371,10 @@ public class UIManager implements PlaybackControlListener {
     public void updateShuffleButton(boolean shuffleEnabled) {
         if (activity == null) return;
         this.shuffleEnabled = shuffleEnabled;
-        binding.expandedPlayer.shuffleModeButton.setIconResource(shuffleEnabled? R.drawable.ic_shuffle : R.drawable.ic_shuffle_off);
-        binding.expandedPlayer.shuffleModeButton.setChecked(shuffleEnabled);
+        activity.runOnUiThread(() -> {
+            binding.expandedPlayer.shuffleModeButton.setIconResource(shuffleEnabled ? R.drawable.ic_shuffle : R.drawable.ic_shuffle_off);
+            binding.expandedPlayer.shuffleModeButton.setChecked(shuffleEnabled);
+            notifyQueueOrderChanged();
+        });
     }
 }

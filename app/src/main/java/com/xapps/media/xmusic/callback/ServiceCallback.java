@@ -35,6 +35,66 @@ public interface ServiceCallback {
     default void updateSongs() {
         
     }
+
+    default void updateMainSongs(List<Song> songs) {
+
+    }
+
+    default List<MediaItem> setActiveQueue(List<Song> songs, String queueKey) {
+        return new ArrayList<>();
+    }
+
+    default List<MediaItem> getMainMediaItems() {
+        return new ArrayList<>();
+    }
+
+    default ArrayList<Song> getMainSongs() {
+        return new ArrayList<>();
+    }
+
+    default Song getSongAt(int position) {
+        return null;
+    }
+
+    default Song getCurrentSong() {
+        return null;
+    }
+
+    default String getActiveQueueKey() {
+        return "main";
+    }
+
+    default ArrayList<Song> getActiveQueue() {
+        return new ArrayList<>();
+    }
+
+    default int resolveCurrentQueueIndex() {
+        return -1;
+    }
+
+    default boolean moveQueueItem(int fromIndex, int toIndex) {
+        return false;
+    }
+
+    default Song removeQueueItem(int index) {
+        return null;
+    }
+
+    default boolean insertQueueItem(int index, Song song) {
+        return false;
+    }
+
+    default boolean shuffleQueueKeepingCurrent() {
+        return false;
+    }
+
+    default boolean isQueueShuffled() {
+        return false;
+    }
+
+    default boolean toggleQueueShuffle() {
+        return false;
+    }
     
     default void regenColors(int position) {
         
@@ -48,12 +108,12 @@ public interface ServiceCallback {
         return new ArrayList<>();
     }
     
-    default Map<String, Integer> getDarkColors() {
-        return Collections.emptyMap();
+    default Scheme getDarkColors() {
+        return null;
     }
     
-    default Map<String, Integer> getLightColors() {
-        return Collections.emptyMap();
+    default Scheme getLightColors() {
+        return null;
     }
 
     default boolean isAnythingPlaying() {

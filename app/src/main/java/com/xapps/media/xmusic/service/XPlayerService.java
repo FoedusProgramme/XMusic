@@ -56,13 +56,10 @@ public class XPlayerService extends MediaLibraryService implements ServiceCallba
     private volatile boolean saveHandlerRunning;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private volatile long currentProgress;
-    private volatile int currentPosition;
+    private volatile int currentPosition = -1;
     private List<MediaItem> mediaItems;
 
     private final Context playerContext = this;
-
-    public Map<String, Integer> lightColors;
-    public Map<String, Integer> darkColors;
 
     private volatile boolean isPlaying, isIdle;
 
@@ -113,12 +110,49 @@ public class XPlayerService extends MediaLibraryService implements ServiceCallba
         playerManager.updateMediaItems();
     }
 
+    @Override
+    public void updateMainSongs(List<Song> songs) {
+        playerManager.updateMainSongs(songs);
+    }
+
+    @Override
+    public List<MediaItem> setActiveQueue(List<Song> songs, String queueKey) {
+        return playerManager.setActiveQueue(songs, queueKey);
+    }
+
+    @Override
+    public List<MediaItem> getMainMediaItems() {
+        return playerManager.getMainMediaItems();
+    }
+
+    @Override
+    public ArrayList<Song> getMainSongs() {
+        return playerManager.getMainSongsSnapshot();
+    }
+
+    @Override
+    public Song getSongAt(int position) {
+        return playerManager.getActiveSong(position);
+    }
+
+    @Override
+    public Song getCurrentSong() {
+        int index = player != null ? player.getCurrentMediaItemIndex() : currentPosition;
+        return playerManager.getActiveSong(index);
+    }
+
+    @Override
+    public String getActiveQueueKey() {
+        return playerManager.getActiveQueueKey();
+    }
+
     private void setupPlayerListeners() {
         playerHandler.post(() -> player.addListener(new Player.Listener() {
             @Override
             public void onPlaybackStateChanged(int state) {
                 ActivityCallback activityCallback = CallbackInterface.activity();
-                if (activityCallback != null) activityCallback.onPlaybackStateChanged(player.isPlaying());
+                boolean activePlay = player.isPlaying() || (state == Player.STATE_BUFFERING && player.getPlayWhenReady());
+                if (activityCallback != null) activityCallback.onPlaybackStateChanged(activePlay);
 
                 if (state == Player.STATE_READY) {
                     startUpdates();
@@ -136,16 +170,22 @@ public class XPlayerService extends MediaLibraryService implements ServiceCallba
 
             @Override
             public void onMediaItemTransition(@Nullable MediaItem mediaItem, int reason) {
+                int index = player.getCurrentMediaItemIndex();
+                currentPosition = index;
                 if (mediaItem == null || mediaItem.localConfiguration == null) {
                     statsAnalyzer.stopAnalysis();
                 } else {
-                    if (!RuntimeData.songs.isEmpty() && player.getCurrentMediaItemIndex() < RuntimeData.songs.size()) {
-                        statsAnalyzer.startAnalysis(RuntimeData.songs.get(player.getCurrentMediaItemIndex()));
+                    Song activeSong = playerManager.getActiveSong(index);
+                    if (activeSong == null && mediaItem.mediaId != null) {
+                        activeSong = playerManager.findMainSongByPath(mediaItem.mediaId);
+                    }
+                    if (activeSong != null) {
+                        statsAnalyzer.startAnalysis(activeSong);
                     }
                 }
-                if (CallbackInterface.activity() != null) CallbackInterface.activity().onSongChanged(mediaItem == null? -1 :player.getCurrentMediaItemIndex());
+                if (CallbackInterface.activity() != null) CallbackInterface.activity().onSongChanged(mediaItem == null ? -1 : index);
                 if (player.getPlaybackState() != Player.STATE_IDLE || mediaItem != null) {
-                    genColors(player.getCurrentMediaItemIndex());
+                    genColors(index);
                 }
                 if (player.getMediaItemCount() > 0) saveResumeState();
             }
@@ -184,8 +224,9 @@ public class XPlayerService extends MediaLibraryService implements ServiceCallba
 
             @Override
             public void onShuffleModeEnabledChanged(boolean shuffleEnabled) {
-                sessionManager.rebuildCustomLayout(shuffleEnabled);
-                if (CallbackInterface.activity() != null) CallbackInterface.activity().onNotificationButtonsUsed(shuffleEnabled);
+                boolean effective = playerManager != null && playerManager.isQueueShuffled();
+                sessionManager.rebuildCustomLayout(effective);
+                if (CallbackInterface.activity() != null) CallbackInterface.activity().onNotificationButtonsUsed(effective);
             }
         }));
     }
@@ -194,10 +235,11 @@ public class XPlayerService extends MediaLibraryService implements ServiceCallba
         executor.execute(() -> {
             Bitmap transparentBitmap = BitmapFactory.decodeResource(getResources(), R.drawable.transparent);
             Bitmap bmp;
-            if (RuntimeData.songs.isEmpty()) {
+            Song activeSong = playerManager.getActiveSong(index);
+            if (activeSong == null) {
                 bmp = transparentBitmap;
             } else {
-                Uri thumb = RuntimeData.songs.get(index).getArtworkUri();
+                Uri thumb = activeSong.getArtworkUri();
                 boolean exists = false;
                 try (ParcelFileDescriptor pfd = getContentResolver().openFileDescriptor(thumb, "r")) {
                     exists = pfd != null;
@@ -205,6 +247,7 @@ public class XPlayerService extends MediaLibraryService implements ServiceCallba
                 bmp = exists ? loadBitmapFromPath(thumb) : transparentBitmap;
             }
 
+            CoverArtThemeExtractor.resetHash();
             if (DataManager.areStableColors()) {
                 CoverArtThemeExtractor.generateFromColor(MaterialColorUtils.colorPrimary, (light, dark) -> {
                     ActivityCallback activityCallback = CallbackInterface.activity();
@@ -230,10 +273,12 @@ public class XPlayerService extends MediaLibraryService implements ServiceCallba
     }
 
     private void saveResumeState() {
-        if (RuntimeData.songs == null || RuntimeData.songs.isEmpty()) return;
         if (player == null || player.getPlaybackState() == Player.STATE_IDLE || player.getMediaItemCount() == 0) return;
+        ArrayList<Song> queueSnapshot = playerManager.getActiveQueueSnapshot();
+        if (queueSnapshot.isEmpty()) return;
+        String queueKey = playerManager.getActiveQueueKey();
         playerHandler.post(() -> {
-            ResumeState state = buildResumeState();
+            ResumeState state = buildResumeState(queueSnapshot, queueKey);
             executor.execute(() -> {
                 try (FileOutputStream fos = openFileOutput("resume_state.dat", MODE_PRIVATE);
                      ObjectOutputStream oos = new ObjectOutputStream(fos)) {
@@ -245,15 +290,16 @@ public class XPlayerService extends MediaLibraryService implements ServiceCallba
         });
     }
 
-    private ResumeState buildResumeState() {
+    private ResumeState buildResumeState(List<Song> queueSnapshot, String queueKey) {
         ResumeState state = new ResumeState();
         state.shuffle = player.getShuffleModeEnabled();
         state.repeatMode = player.getRepeatMode();
         state.currentIndex = player.getCurrentMediaItemIndex();
         state.positionMs = player.getCurrentPosition();
         state.speed = player.getPlaybackParameters().speed;
+        state.queueKey = queueKey;
 
-        for (Song song : RuntimeData.songs) {
+        for (Song song : queueSnapshot) {
             state.songs.add(new ResumeSong(song.title, song.artist, song.path, song.getArtworkUri() != null ? song.getArtworkUri().toString() : null));
         }
         return state;
@@ -270,13 +316,13 @@ public class XPlayerService extends MediaLibraryService implements ServiceCallba
     }
 
     @Override
-    public Map<String, Integer> getLightColors() {
-        return lightColors;
+    public Scheme getLightColors() {
+        return RuntimeData.lightColors;
     }
 
     @Override
-    public Map<String, Integer> getDarkColors() {
-        return darkColors;
+    public Scheme getDarkColors() {
+        return RuntimeData.darkColors;
     }
 
     @Override
@@ -291,8 +337,8 @@ public class XPlayerService extends MediaLibraryService implements ServiceCallba
 
     @Override
     public void regenColors(int position) {
-        if (position < 0 || position >= player.getMediaItemCount()) return;
-        genColors(position);
+        int targetIndex = (position >= 0) ? position : (player != null ? player.getCurrentMediaItemIndex() : -1);
+        genColors(targetIndex);
     }
 
     @Override
@@ -302,12 +348,89 @@ public class XPlayerService extends MediaLibraryService implements ServiceCallba
 
     @Override
     public int getCurrentPosition() {
-        return currentPosition;
+        return isAnythingPlaying() ? currentPosition : -1;
     }
 
     @Override
     public MediaSession getSession() {
         return sessionManager.getSession();
+    }
+
+    @Override
+    public ArrayList<Song> getActiveQueue() {
+        return playerManager != null ? playerManager.getActiveQueueSnapshot() : new ArrayList<>();
+    }
+
+    @Override
+    public int resolveCurrentQueueIndex() {
+        return playerManager != null ? playerManager.resolveCurrentQueueIndex() : -1;
+    }
+
+    @Override
+    public boolean moveQueueItem(int fromIndex, int toIndex) {
+        if (playerManager == null || !playerManager.moveQueueItem(fromIndex, toIndex)) return false;
+        syncPositionAndSave();
+        return true;
+    }
+
+    @Override
+    public Song removeQueueItem(int index) {
+        if (playerManager == null) return null;
+        Song removed = playerManager.removeQueueItem(index);
+        if (removed != null) {
+            syncPositionAndSave();
+        }
+        return removed;
+    }
+
+    @Override
+    public boolean insertQueueItem(int index, Song song) {
+        if (playerManager == null || !playerManager.insertQueueItem(index, song)) return false;
+        syncPositionAndSave();
+        return true;
+    }
+
+    @Override
+    public boolean isQueueShuffled() {
+        return playerManager != null && playerManager.isQueueShuffled();
+    }
+
+    @Override
+    public boolean shuffleQueueKeepingCurrent() {
+        if (playerManager == null || !playerManager.shuffleQueueKeepingCurrent()) return false;
+        currentPosition = 0;
+        sessionManager.rebuildCustomLayout(true);
+        if (CallbackInterface.activity() != null) {
+            CallbackInterface.activity().onNotificationButtonsUsed(true);
+        }
+        saveResumeState();
+        return true;
+    }
+
+    @Override
+    public boolean toggleQueueShuffle() {
+        if (playerManager == null) return false;
+        boolean nowShuffled;
+        if (playerManager.isQueueShuffled()) {
+            playerManager.unshuffleQueueKeepingCurrent();
+            nowShuffled = false;
+        } else {
+            nowShuffled = playerManager.shuffleQueueKeepingCurrent();
+        }
+        currentPosition = Math.max(0, playerManager.resolveCurrentQueueIndex());
+        sessionManager.rebuildCustomLayout(nowShuffled);
+        if (CallbackInterface.activity() != null) {
+            CallbackInterface.activity().onNotificationButtonsUsed(nowShuffled);
+        }
+        saveResumeState();
+        return nowShuffled;
+    }
+
+    private void syncPositionAndSave() {
+        if (player != null && isAnythingPlaying()) {
+            currentPosition = player.getCurrentMediaItemIndex();
+        }
+        saveResumeState();
     }
 
     private final Runnable progressUpdater =

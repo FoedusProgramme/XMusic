@@ -41,14 +41,63 @@ import com.xapps.media.xmusic.utils.MaterialColorUtils;
 import com.xapps.media.xmusic.utils.XUtils;
 import java.lang.Override;
 import java.util.ArrayList;
+import java.util.List;
 
 public class RootActivity extends BaseActivity implements ActivityCallback {
     private ActivityRootBinding binding;
     private UIManager uiManager;
     private LogicManager logicManager;
     private MediaController mediaController;
+    @Nullable
+    private Runnable activeDetailsCloseHandler;
+    @Nullable
+    private String pendingOpenArtistName;
 
     private volatile boolean isReady = true;
+
+    public void setPendingOpenArtistName(@Nullable String artistName) {
+        this.pendingOpenArtistName = artistName;
+    }
+
+    @Nullable
+    public String consumePendingOpenArtistName() {
+        String value = pendingOpenArtistName;
+        pendingOpenArtistName = null;
+        return value;
+    }
+
+    public void setActiveDetailsCloseHandler(@Nullable Runnable handler) {
+        this.activeDetailsCloseHandler = handler;
+    }
+
+    public void dismissActiveDetails() {
+        if (activeDetailsCloseHandler != null) {
+            activeDetailsCloseHandler.run();
+        }
+    }
+
+    public void openArtistFromQueue(@Nullable String artistName) {
+        if (artistName == null || artistName.trim().isEmpty() || binding == null) return;
+        dismissActiveDetails();
+        if (binding.miniPlayer.getState() == ExpressiveBottomSheet.STATE_EXPANDED) {
+            binding.miniPlayer.setState(ExpressiveBottomSheet.STATE_COLLAPSED);
+        }
+        if (binding.bottomNavigation.getSelectedItemId() != R.id.menuHomeFragment) {
+            binding.bottomNavigation.setSelectedItemId(R.id.menuHomeFragment);
+        }
+        binding.viewpager.setCurrentItem(1, true);
+        if (CallbackInterface.artistsFrag() != null) {
+            binding.viewpager.postDelayed(() -> {
+                if (CallbackInterface.artistsFrag() != null) {
+                    CallbackInterface.artistsFrag().openArtistByName(artistName);
+                } else {
+                    setPendingOpenArtistName(artistName);
+                }
+            }, 180L);
+        } else {
+            setPendingOpenArtistName(artistName);
+        }
+    }
 
     public void dismissSplashScreen() {
         isReady = false;
@@ -139,11 +188,23 @@ public class RootActivity extends BaseActivity implements ActivityCallback {
         uiManager.hideComponents(false, uiManager.bnvHidden, uiManager.tabsHidden, "mlf");
     }
 
+    public void playQueue(@NonNull List<Song> songs, int position, @NonNull String queueKey) {
+        logicManager.playQueue(songs, position, queueKey);
+        uiManager.hideComponents(false, uiManager.bnvHidden, uiManager.tabsHidden, "mlf");
+    }
+
     @Override
     public void onPlaybackStateChanged(boolean isPlaying) {
         logicManager.updateVumeters(isPlaying);
-        binding.expandedPlayer.songSeekbar.setAnimate(isPlaying);
-        binding.collapsedPlayer.action.setIconResource(isPlaying? R.drawable.ic_pause : R.drawable.ic_play);
+        runOnUiThread(() -> {
+            binding.expandedPlayer.songSeekbar.setAnimate(isPlaying);
+            binding.collapsedPlayer.action.setPlaying(isPlaying, true);
+            if (isPlaying) {
+                binding.expandedPlayer.toggleView.startAnimation();
+            } else {
+                binding.expandedPlayer.toggleView.stopAnimation();
+            }
+        });
     }
 
     public MediaController getController() {
@@ -159,7 +220,7 @@ public class RootActivity extends BaseActivity implements ActivityCallback {
     }
 
     public void updateSongsQueue(ArrayList<Song> songs) {
-        if (CallbackInterface.service() != null) CallbackInterface.service().updateSongs();
+        if (CallbackInterface.service() != null) CallbackInterface.service().updateMainSongs(songs);
     }
 
     public void restoreStateIfPossible() {
@@ -177,11 +238,12 @@ public class RootActivity extends BaseActivity implements ActivityCallback {
 
     @Override
     public void onSongChanged(int position) {
+        String activePath = uiManager != null ? uiManager.resolveActiveSongPath(position) : null;
         runOnUiThread(() -> {
             uiManager.updateContent(position, false);
         });
-        if (CallbackInterface.mlFrag() != null) CallbackInterface.mlFrag().updateActiveItem(position);
-        if (CallbackInterface.srFrag() != null) CallbackInterface.srFrag().updateActiveItem(position);
+        if (CallbackInterface.mlFrag() != null) CallbackInterface.mlFrag().updateActiveSong(activePath);
+        if (CallbackInterface.srFrag() != null) CallbackInterface.srFrag().updateActiveSong(activePath);
     }
 
     @Override

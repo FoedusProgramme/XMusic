@@ -167,12 +167,13 @@ public class LogicManager {
         });
 
         binding.collapsedPlayer.action.setOnClickListener(v -> {
-            if (mediaController.isPlaying()) {
-                mediaController.pause();
-            } else {
+            boolean shouldPlay = !mediaController.isPlaying();
+            if (shouldPlay) {
                 mediaController.play();
+            } else {
+                mediaController.pause();
             }
-            binding.collapsedPlayer.action.setIconResource(mediaController.isPlaying()? R.drawable.ic_pause : R.drawable.ic_play);
+            binding.collapsedPlayer.action.setPlaying(shouldPlay, true);
         });
 
         MaterialFadeThrough transition = new MaterialFadeThrough();
@@ -202,7 +203,8 @@ public class LogicManager {
                 binding.searchCard.setVisibility(View.GONE);
                 binding.settingsCard.setVisibility(View.GONE);
                 binding.rootCard.setVisibility(View.VISIBLE);
-                binding.tabLayout.setEnabled(true);
+                boolean tabsEnabled = activity.getUIManager() == null || !activity.getUIManager().tabsHidden;
+                binding.tabLayout.setEnabled(tabsEnabled);
                 binding.tabLayout.setVisibility(View.VISIBLE);
 
                 if (CallbackInterface.srFrag() != null) CallbackInterface.srFrag().freeze(true);
@@ -211,6 +213,7 @@ public class LogicManager {
 
                 return true;
             } else if (id == R.id.menuSearchFragment) {
+                activity.dismissActiveDetails();
                 TransitionManager.beginDelayedTransition(binding.Coordinator, transition);
                 binding.searchCard.setVisibility(View.VISIBLE);
                 binding.rootCard.setVisibility(View.GONE);
@@ -224,6 +227,7 @@ public class LogicManager {
 
                 return true;
             } else if (id == R.id.menuSettingsFragment) {
+                activity.dismissActiveDetails();
                 TransitionManager.beginDelayedTransition(binding.Coordinator, transition);
                 binding.searchCard.setVisibility(View.GONE);
                 binding.rootCard.setVisibility(View.GONE);
@@ -276,6 +280,7 @@ public class LogicManager {
         });
 
         binding.expandedPlayer.speedButton.setOnClickListener(v -> showSpeedDialog());
+        binding.expandedPlayer.playQueueButton.setOnClickListener(v -> PlayQueueSheet.show(activity));
 
         View.OnClickListener expansionListener = v -> binding.miniPlayer.setState(ExpressiveBottomSheet.STATE_EXPANDED);
         binding.collapsedPlayer.getRoot().setOnClickListener(expansionListener);
@@ -289,7 +294,7 @@ public class LogicManager {
         if (activity != null && activity.getController() != null) {
             float speed = DataManager.getPlaybackSpeed();
             float pitch = DataManager.getPlaybackPitch();
-            boolean locked = DataManager.isSpeedTempoLocked();
+            boolean locked = DataManager.isSpeedPitchLocked();
             if (locked) {
                 pitch = speed;
             }
@@ -314,7 +319,7 @@ public class LogicManager {
         }
     }
 
-    private static class SpeedTempoDialogState {
+    private static class SpeedPitchDialogState {
         float speed;
         float pitch;
         boolean isLocked;
@@ -327,58 +332,137 @@ public class LogicManager {
 
         float activeSpeed = (activity.getController() != null) ? activity.getController().getPlaybackParameters().speed : DataManager.getPlaybackSpeed();
         float activePitch = (activity.getController() != null) ? activity.getController().getPlaybackParameters().pitch : DataManager.getPlaybackPitch();
-        boolean activeLocked = DataManager.isSpeedTempoLocked();
+        boolean activeLocked = DataManager.isSpeedPitchLocked();
 
         final float originalSpeed = activeSpeed;
         final float originalPitch = activePitch;
 
-        SpeedTempoDialogState state = new SpeedTempoDialogState();
-        state.speed = Math.max(0.25f, Math.min(4.0f, originalSpeed));
+        SpeedPitchDialogState state = new SpeedPitchDialogState();
+        state.speed = Math.max(0.25f, Math.min(2.0f, originalSpeed));
         state.isLocked = activeLocked;
-        state.pitch = state.isLocked ? state.speed : Math.max(0.25f, Math.min(4.0f, originalPitch));
+        state.pitch = state.isLocked ? state.speed : Math.max(0.25f, Math.min(2.0f, originalPitch));
         state.isConfirmed = false;
 
-        LayoutSpeedTempoSheetBinding sheetBinding = LayoutSpeedTempoSheetBinding.inflate(activity.getLayoutInflater());
+        LayoutSpeedPitchSheetBinding sheetBinding = LayoutSpeedPitchSheetBinding.inflate(activity.getLayoutInflater());
         BottomSheetDialog bs = new BottomSheetDialog(activity);
         bs.getBehavior().setFitToContents(true);
         bs.getBehavior().setSkipCollapsed(true);
         bs.getBehavior().setState(BottomSheetBehavior.STATE_EXPANDED);
         bs.setContentView(sheetBinding.getRoot());
 
+        final FrameLayout[] sheetHolder = new FrameLayout[1];
+        Runnable applySpeedSheetColors = () -> {
+            boolean useLive = LiveColors.primary != 0;
+            int primary = useLive ? LiveColors.primary : MaterialColorUtils.colorPrimary;
+            int onPrimary = useLive ? LiveColors.onPrimary : MaterialColorUtils.colorOnPrimary;
+            int surface = useLive ? LiveColors.surface : MaterialColorUtils.colorSurface;
+            int surfaceContainer = useLive ? LiveColors.surfaceContainer : MaterialColorUtils.colorSurfaceContainer;
+            int onSurface = useLive ? LiveColors.onSurface : MaterialColorUtils.colorOnSurface;
+            int outline = useLive ? LiveColors.outline : MaterialColorUtils.colorOutline;
+            int cardSurface = useLive
+                    ? ColorUtils.blendARGB(surfaceContainer, surface, 0.35f)
+                    : MaterialColorUtils.colorSurfaceContainerLow;
+            int buttonContainer = useLive
+                    ? ColorUtils.blendARGB(surfaceContainer, primary, 0.22f)
+                    : MaterialColorUtils.colorSecondaryContainer;
+            int onButtonContainer = useLive ? onSurface : MaterialColorUtils.colorOnSecondaryContainer;
+
+            if (sheetHolder[0] != null) {
+                sheetHolder[0].setBackgroundTintList(ColorStateList.valueOf(surfaceContainer));
+            }
+            sheetBinding.dragHandle.setImageTintList(ColorStateList.valueOf(ColorUtils.setAlphaComponent(outline, 140)));
+            sheetBinding.sheetTitle.setTextColor(primary);
+            sheetBinding.speedCard.setBackgroundTintList(ColorStateList.valueOf(cardSurface));
+            sheetBinding.pitchCard.setBackgroundTintList(ColorStateList.valueOf(cardSurface));
+            sheetBinding.lockCard.setBackgroundTintList(ColorStateList.valueOf(cardSurface));
+
+            sheetBinding.speedLabel.setTextColor(onSurface);
+            sheetBinding.pitchLabel.setTextColor(onSurface);
+            sheetBinding.lockLabel.setTextColor(onSurface);
+            sheetBinding.speedMinLabel.setTextColor(outline);
+            sheetBinding.speedMaxLabel.setTextColor(outline);
+            sheetBinding.pitchMinLabel.setTextColor(outline);
+            sheetBinding.pitchMaxLabel.setTextColor(outline);
+            sheetBinding.lockSubtitle.setTextColor(outline);
+            sheetBinding.speedValueText.setTextColor(primary);
+            sheetBinding.pitchValueText.setTextColor(primary);
+
+            ColorStateList primaryTint = ColorStateList.valueOf(primary);
+            ColorStateList onPrimaryTint = ColorStateList.valueOf(onPrimary);
+            ColorStateList inactiveTrackTint = ColorStateList.valueOf(buttonContainer);
+            sheetBinding.speedSlider.setThumbTintList(primaryTint);
+            sheetBinding.speedSlider.setTrackActiveTintList(primaryTint);
+            sheetBinding.speedSlider.setTrackInactiveTintList(inactiveTrackTint);
+            sheetBinding.speedSlider.setTickActiveTintList(onPrimaryTint);
+            sheetBinding.speedSlider.setTickInactiveTintList(primaryTint);
+            sheetBinding.pitchSlider.setThumbTintList(primaryTint);
+            sheetBinding.pitchSlider.setTrackActiveTintList(primaryTint);
+            sheetBinding.pitchSlider.setTrackInactiveTintList(inactiveTrackTint);
+            sheetBinding.pitchSlider.setTickActiveTintList(onPrimaryTint);
+            sheetBinding.pitchSlider.setTickInactiveTintList(primaryTint);
+
+            int[][] switchStates = new int[][]{
+                    new int[]{android.R.attr.state_checked},
+                    new int[]{-android.R.attr.state_checked}
+            };
+            sheetBinding.lockSwitch.setTrackTintList(new ColorStateList(switchStates, new int[]{primary, buttonContainer}));
+            sheetBinding.lockSwitch.setThumbTintList(new ColorStateList(switchStates, new int[]{onPrimary, outline}));
+            sheetBinding.lockSwitch.setThumbIconTintList(new ColorStateList(switchStates, new int[]{primary, surfaceContainer}));
+            sheetBinding.lockSwitch.setTrackDecorationTintList(ColorStateList.valueOf(outline));
+
+            ColorStateList presetBg = ColorStateList.valueOf(buttonContainer);
+            com.google.android.material.button.MaterialButton[] presets = new com.google.android.material.button.MaterialButton[]{
+                    sheetBinding.btnSpeed05, sheetBinding.btnSpeed075, sheetBinding.btnSpeed10,
+                    sheetBinding.btnSpeed125, sheetBinding.btnSpeed15, sheetBinding.btnSpeed20,
+                    sheetBinding.btnPitch05, sheetBinding.btnPitch075, sheetBinding.btnPitch10,
+                    sheetBinding.btnPitch125, sheetBinding.btnPitch15, sheetBinding.btnPitch20
+            };
+            for (com.google.android.material.button.MaterialButton btn : presets) {
+                btn.setBackgroundTintList(presetBg);
+                btn.setTextColor(onButtonContainer);
+            }
+            sheetBinding.btnCancel.setStrokeColor(ColorStateList.valueOf(outline));
+            sheetBinding.btnCancel.setTextColor(primary);
+            sheetBinding.btnSave.setBackgroundTintList(primaryTint);
+            sheetBinding.btnSave.setTextColor(onPrimary);
+        };
+
         bs.setOnShowListener(dialog -> {
             BottomSheetDialog d = (BottomSheetDialog) dialog;
             FrameLayout bottomSheet = d.findViewById(com.google.android.material.R.id.design_bottom_sheet);
             if (bottomSheet != null) {
+                sheetHolder[0] = bottomSheet;
                 BottomSheetBehavior<FrameLayout> behavior = BottomSheetBehavior.from(bottomSheet);
                 behavior.setFitToContents(true);
                 behavior.setSkipCollapsed(true);
                 behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
             }
+            applySpeedSheetColors.run();
         });
 
         sheetBinding.speedSlider.setValue(state.speed);
         sheetBinding.speedSlider.setLabelBehavior(LABEL_GONE);
         sheetBinding.speedValueText.setText(String.format(Locale.US, "%.2fx", state.speed));
 
-        sheetBinding.tempoSlider.setValue(state.pitch);
-        sheetBinding.tempoSlider.setLabelBehavior(LABEL_GONE);
-        sheetBinding.tempoValueText.setText(String.format(Locale.US, "%.2fx", state.pitch));
+        sheetBinding.pitchSlider.setValue(state.pitch);
+        sheetBinding.pitchSlider.setLabelBehavior(LABEL_GONE);
+        sheetBinding.pitchValueText.setText(String.format(Locale.US, "%.2fx", state.pitch));
 
         sheetBinding.lockSwitch.setChecked(state.isLocked);
-        sheetBinding.tempoSlider.setEnabled(!state.isLocked);
-        sheetBinding.tempoPresetsContainer.setAlpha(state.isLocked ? 0.5f : 1.0f);
-        setContainerEnabled(sheetBinding.tempoPresetsContainer, !state.isLocked);
+        sheetBinding.pitchSlider.setEnabled(!state.isLocked);
+        sheetBinding.pitchPresetsContainer.setAlpha(state.isLocked ? 0.5f : 1.0f);
+        setContainerEnabled(sheetBinding.pitchPresetsContainer, !state.isLocked);
 
         sheetBinding.lockSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
             state.isLocked = isChecked;
-            sheetBinding.tempoSlider.setEnabled(!isChecked);
-            sheetBinding.tempoPresetsContainer.setAlpha(isChecked ? 0.5f : 1.0f);
-            setContainerEnabled(sheetBinding.tempoPresetsContainer, !isChecked);
+            sheetBinding.pitchSlider.setEnabled(!isChecked);
+            sheetBinding.pitchPresetsContainer.setAlpha(isChecked ? 0.5f : 1.0f);
+            setContainerEnabled(sheetBinding.pitchPresetsContainer, !isChecked);
 
             if (isChecked) {
                 state.pitch = state.speed;
-                sheetBinding.tempoSlider.setValue(state.speed);
-                sheetBinding.tempoValueText.setText(String.format(Locale.US, "%.2fx", state.speed));
+                sheetBinding.pitchSlider.setValue(state.speed);
+                sheetBinding.pitchValueText.setText(String.format(Locale.US, "%.2fx", state.speed));
                 applyPlaybackParameters(state.speed, state.pitch);
             }
         });
@@ -388,8 +472,8 @@ public class LogicManager {
             sheetBinding.speedValueText.setText(String.format(Locale.US, "%.2fx", value));
             if (state.isLocked) {
                 state.pitch = value;
-                sheetBinding.tempoSlider.setValue(value);
-                sheetBinding.tempoValueText.setText(String.format(Locale.US, "%.2fx", value));
+                sheetBinding.pitchSlider.setValue(value);
+                sheetBinding.pitchValueText.setText(String.format(Locale.US, "%.2fx", value));
             }
             if (fromUser) {
                 applyPlaybackParameters(state.speed, state.pitch);
@@ -406,17 +490,17 @@ public class LogicManager {
             }
         });
 
-        sheetBinding.tempoSlider.addOnChangeListener((slider, value, fromUser) -> {
+        sheetBinding.pitchSlider.addOnChangeListener((slider, value, fromUser) -> {
             if (!state.isLocked) {
                 state.pitch = value;
-                sheetBinding.tempoValueText.setText(String.format(Locale.US, "%.2fx", value));
+                sheetBinding.pitchValueText.setText(String.format(Locale.US, "%.2fx", value));
                 if (fromUser) {
                     applyPlaybackParameters(state.speed, state.pitch);
                 }
             }
         });
 
-        sheetBinding.tempoSlider.addOnSliderTouchListener(new Slider.OnSliderTouchListener() {
+        sheetBinding.pitchSlider.addOnSliderTouchListener(new Slider.OnSliderTouchListener() {
             @Override
             public void onStartTrackingTouch(@NonNull Slider slider) {}
 
@@ -444,8 +528,8 @@ public class LogicManager {
 
             if (state.isLocked) {
                 state.pitch = val;
-                sheetBinding.tempoSlider.setValue(val);
-                sheetBinding.tempoValueText.setText(String.format(Locale.US, "%.2fx", val));
+                sheetBinding.pitchSlider.setValue(val);
+                sheetBinding.pitchValueText.setText(String.format(Locale.US, "%.2fx", val));
             }
             applyPlaybackParameters(state.speed, state.pitch);
         };
@@ -457,37 +541,40 @@ public class LogicManager {
         sheetBinding.btnSpeed15.setOnClickListener(speedPresetListener);
         sheetBinding.btnSpeed20.setOnClickListener(speedPresetListener);
 
-        View.OnClickListener tempoPresetListener = v -> {
+        View.OnClickListener pitchPresetListener = v -> {
             if (state.isLocked) return;
             float val = 1.0f;
             int id = v.getId();
-            if (id == R.id.btn_tempo_05) val = 0.5f;
-            else if (id == R.id.btn_tempo_075) val = 0.75f;
-            else if (id == R.id.btn_tempo_10) val = 1.0f;
-            else if (id == R.id.btn_tempo_125) val = 1.25f;
-            else if (id == R.id.btn_tempo_15) val = 1.5f;
-            else if (id == R.id.btn_tempo_20) val = 2.0f;
+            if (id == R.id.btn_pitch_05) val = 0.5f;
+            else if (id == R.id.btn_pitch_075) val = 0.75f;
+            else if (id == R.id.btn_pitch_10) val = 1.0f;
+            else if (id == R.id.btn_pitch_125) val = 1.25f;
+            else if (id == R.id.btn_pitch_15) val = 1.5f;
+            else if (id == R.id.btn_pitch_20) val = 2.0f;
 
-            sheetBinding.tempoSlider.setValue(val);
+            sheetBinding.pitchSlider.setValue(val);
             state.pitch = val;
-            sheetBinding.tempoValueText.setText(String.format(Locale.US, "%.2fx", val));
+            sheetBinding.pitchValueText.setText(String.format(Locale.US, "%.2fx", val));
             applyPlaybackParameters(state.speed, state.pitch);
         };
 
-        sheetBinding.btnTempo05.setOnClickListener(tempoPresetListener);
-        sheetBinding.btnTempo075.setOnClickListener(tempoPresetListener);
-        sheetBinding.btnTempo10.setOnClickListener(tempoPresetListener);
-        sheetBinding.btnTempo125.setOnClickListener(tempoPresetListener);
-        sheetBinding.btnTempo15.setOnClickListener(tempoPresetListener);
-        sheetBinding.btnTempo20.setOnClickListener(tempoPresetListener);
+        sheetBinding.btnPitch05.setOnClickListener(pitchPresetListener);
+        sheetBinding.btnPitch075.setOnClickListener(pitchPresetListener);
+        sheetBinding.btnPitch10.setOnClickListener(pitchPresetListener);
+        sheetBinding.btnPitch125.setOnClickListener(pitchPresetListener);
+        sheetBinding.btnPitch15.setOnClickListener(pitchPresetListener);
+        sheetBinding.btnPitch20.setOnClickListener(pitchPresetListener);
 
-        sheetBinding.btnCancel.setOnClickListener(v -> bs.dismiss());
+        sheetBinding.btnCancel.setOnClickListener(v -> {
+            applyPlaybackParameters(originalSpeed, originalPitch);
+            bs.dismiss();
+        });
 
         sheetBinding.btnSave.setOnClickListener(v -> {
             state.isConfirmed = true;
             DataManager.setPlaybackSpeed(state.speed);
             DataManager.setPlaybackPitch(state.pitch);
-            DataManager.setSpeedTempoLocked(state.isLocked);
+            DataManager.setSpeedPitchLocked(state.isLocked);
             applyPlaybackParameters(state.speed, state.pitch);
             bs.dismiss();
         });
@@ -495,23 +582,25 @@ public class LogicManager {
         sheetBinding.lockCard.setOnClickListener(v -> sheetBinding.lockSwitch.toggle());
 
         bs.setOnDismissListener(dialog -> {
+            uiManager.setLiveColorsUpdateListener(null);
             if (!state.isConfirmed) {
                 applyPlaybackParameters(originalSpeed, originalPitch);
             }
-        });
-
-        bs.show();
-        if (DataManager.isBlurOn() && XUtils.areBlursOrDynamicColorsSupported()) XUtils.animateBlur(activity.getBinding().Coordinator, true, 300);
-        bs.setOnDismissListener(dialog -> {
             if (DataManager.isBlurOn() && XUtils.areBlursOrDynamicColorsSupported()) XUtils.animateBlur(activity.getBinding().Coordinator, false, 50);
         });
+
+        applySpeedSheetColors.run();
+        uiManager.setLiveColorsUpdateListener(applySpeedSheetColors);
+        bs.show();
+        if (DataManager.isBlurOn() && XUtils.areBlursOrDynamicColorsSupported()) XUtils.animateBlur(activity.getBinding().Coordinator, true, 300);
     }
 
     private void handleShuffleButtonClick() {
         if (activity == null || activity.getController() == null || CallbackInterface.service() == null) return;
-        activity.getController().setShuffleModeEnabled(!activity.getController().getShuffleModeEnabled());
-        binding.expandedPlayer.shuffleModeButton.setIconResource(activity.getController().getShuffleModeEnabled()? R.drawable.ic_shuffle : R.drawable.ic_shuffle_off);
-        binding.expandedPlayer.shuffleModeButton.setChecked(activity.getController().getShuffleModeEnabled());
+        boolean shuffled = CallbackInterface.service().toggleQueueShuffle();
+        binding.expandedPlayer.shuffleModeButton.setIconResource(shuffled ? R.drawable.ic_shuffle : R.drawable.ic_shuffle_off);
+        binding.expandedPlayer.shuffleModeButton.setChecked(shuffled);
+        uiManager.notifyQueueOrderChanged();
     }
 
     private void handleRepeatButtonClick() {
@@ -652,16 +741,27 @@ public class LogicManager {
     }
 
     public void playSong(int position) {
-        if (mediaController.getPlaybackState() == Player.STATE_BUFFERING) return;
+        List<Song> mainSongs = CallbackInterface.service() != null
+                ? CallbackInterface.service().getMainSongs()
+                : RuntimeData.songs;
+        if (mainSongs == null || mainSongs.isEmpty()) {
+            mainSongs = RuntimeData.songs;
+        }
+        playQueue(mainSongs, position, ExoPlayerManager.QUEUE_MAIN);
+    }
 
-        String songPath = RuntimeData.songs.get(position).path;
+    public void playQueue(@NonNull List<Song> songs, int position, @NonNull String queueKey) {
+        if (mediaController == null || mediaController.getPlaybackState() == Player.STATE_BUFFERING) return;
+        if (songs.isEmpty() || position < 0 || position >= songs.size()) return;
+
+        String songPath = songs.get(position).path;
         uiManager.loadLyrics(songPath);
-        List<MediaItem> serviceItems = CallbackInterface.service() != null
-                ? CallbackInterface.service().getMediaItems()
+        List<MediaItem> queueItems = CallbackInterface.service() != null
+                ? CallbackInterface.service().setActiveQueue(songs, queueKey)
                 : null;
-        if (!samePlaylistByPath(mediaController, serviceItems)) {
-            if (serviceItems != null && !serviceItems.isEmpty()) {
-                mediaController.setMediaItems(serviceItems, position, 0);
+        if (!samePlaylistByPath(mediaController, queueItems)) {
+            if (queueItems != null && !queueItems.isEmpty()) {
+                mediaController.setMediaItems(queueItems, position, 0);
                 mediaController.play();
             }
         } else {
@@ -669,6 +769,7 @@ public class LogicManager {
             mediaController.play();
         }
         binding.expandedPlayer.toggleView.forcePlayState();
+        binding.collapsedPlayer.action.setPlaying(true, true);
     }
 
     private static boolean samePlaylistByPath(MediaController controller, List<MediaItem> serviceItems) {

@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.google.android.material.listitem.ListItemLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/list_item_layout"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginStart="10dp"
+    android:layout_marginEnd="10dp"
+    android:layout_marginVertical="1.5dp"
+    android:clipChildren="false">
+
+    <com.google.android.material.listitem.ListItemRevealLayout
+        android:id="@+id/reveal_layout"
+        android:layout_width="wrap_content"
+        android:layout_height="match_parent"
+        android:layout_gravity="end"
+        android:paddingStart="8dp"
+        app:primaryActionSwipeMode="direct"
+        tools:ignore="RtlSymmetry">
+
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/btn_reveal_remove"
+            android:layout_width="76dp"
+            android:layout_height="match_parent"
+            android:clickable="true"
+            android:focusable="true"
+            app:cardCornerRadius="100dp"
+            app:cardElevation="0dp"
+            app:strokeWidth="0dp">
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent">
+
+                <ImageView
+                    android:id="@+id/reveal_remove_icon"
+                    android:layout_width="26dp"
+                    android:layout_height="26dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@string/queue_remove"
+                    android:src="@drawable/ic_close_round" />
+
+            </FrameLayout>
+
+        </com.google.android.material.card.MaterialCardView>
+
+    </com.google.android.material.listitem.ListItemRevealLayout>
+
+    <com.google.android.material.listitem.ListItemCardView
+        android:id="@+id/item_card"
+        style="@style/Widget.Material3.ListItemCardView.Segmented"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:clickable="true"
+        android:focusable="true"
+        app:contentPaddingBottom="10dp"
+        app:contentPaddingLeft="8dp"
+        app:contentPaddingRight="6dp"
+        app:contentPaddingTop="10dp"
+        tools:ignore="TouchTargetSizeCheck">
+
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <ImageView
+                android:id="@+id/drag_handle"
+                android:layout_width="36dp"
+                android:layout_height="40dp"
+                android:contentDescription="@string/queue_drag_desc"
+                android:padding="8dp"
+                android:src="@drawable/ic_drag_indicator"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+
+            <FrameLayout
+                android:id="@+id/frame"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="2dp"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintStart_toEndOf="@id/drag_handle"
+                app:layout_constraintTop_toTopOf="parent">
+
+                <com.google.android.material.imageview.ShapeableImageView
+                    android:id="@+id/song_cover"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:focusable="false"
+                    android:scaleType="centerCrop"
+                    app:shapeAppearanceOverlay="@style/SmallRoundedCornersImage" />
+
+                <FrameLayout
+                    android:id="@+id/vumeter_frame"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:background="@drawable/active_item_scrim"
+                    android:visibility="invisible">
+
+                    <com.xapps.media.xmusic.ui.widget.PlayingIndicatorView
+                        android:id="@+id/vumeter_view"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:padding="6dp"
+                        app:barColor="?colorOnPrimary"
+                        app:blockCount="3"
+                        app:blockSpacing="4dp" />
+
+                </FrameLayout>
+
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/song_title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_marginEnd="6dp"
+                android:layout_marginBottom="2dp"
+                android:ellipsize="end"
+                android:focusable="false"
+                android:fontFamily="@font/google_sans_flex"
+                android:lines="1"
+                android:singleLine="true"
+                android:textColor="?colorOnSurface"
+                android:textSize="15.5sp"
+                app:layout_constraintBottom_toTopOf="@id/song_subtitle"
+                app:layout_constraintEnd_toStartOf="@id/options_button"
+                app:layout_constraintStart_toEndOf="@id/frame"
+                app:layout_constraintTop_toTopOf="parent"
+                app:layout_constraintVertical_chainStyle="packed" />
+
+            <TextView
+                android:id="@+id/song_subtitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_marginEnd="6dp"
+                android:ellipsize="end"
+                android:focusable="false"
+                android:fontFamily="@font/google_sans_flex"
+                android:singleLine="true"
+                android:textColor="?colorOutline"
+                android:textSize="12sp"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toStartOf="@id/options_button"
+                app:layout_constraintStart_toEndOf="@id/frame"
+                app:layout_constraintTop_toBottomOf="@id/song_title" />
+
+            <ImageView
+                android:id="@+id/options_button"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:background="@drawable/circle_ripple"
+                android:contentDescription="@null"
+                android:padding="7dp"
+                android:src="@drawable/ic_dots_vertical"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+
+        </androidx.constraintlayout.widget.ConstraintLayout>
+
+    </com.google.android.material.listitem.ListItemCardView>
+
+</com.google.android.material.listitem.ListItemLayout>

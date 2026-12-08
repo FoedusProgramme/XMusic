@@ -195,11 +195,11 @@ public class SessionManager {
                 
                 shuffleMode = switch (sessionCommand.customAction) {
                     case "SHUFFLE_ON" -> {
-                        player.setShuffleModeEnabled(false);
+                        if (CallbackInterface.service() != null) CallbackInterface.service().toggleQueueShuffle();
                         yield "SHUFFLE_OFF";
                     }
                     case "SHUFFLE_OFF" -> {
-                        player.setShuffleModeEnabled(true);
+                        if (CallbackInterface.service() != null) CallbackInterface.service().toggleQueueShuffle();
                         yield "SHUFFLE_ON"; 
                     }
                     default -> shuffleMode;
@@ -310,6 +310,7 @@ public class SessionManager {
                 .build()
             );
         }
+        manager.restoreActiveQueueFromResume(state);
         Log.d("RESUMPTION", "state found : index "+ state.currentIndex + " | position : "+ state.positionMs);
 
         return new MediaSession.MediaItemsWithStartPosition(
